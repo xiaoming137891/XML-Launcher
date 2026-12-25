@@ -1,0 +1,122 @@
+<script lang="ts">
+  import { selection as slideSelection } from '$lib/selection';
+  import { onMount } from 'svelte';
+  import { page } from '$app/state';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { APP_ATTRIBUTION, APP_NAME, APP_VERSION } from '$lib/version';
+  import { MAIN_ITEMS, back, go, isMorePage } from '$lib/stores/nav';
+  import { arrowFocus } from '$lib/motion';
+  import NavIcon from './NavIcon.svelte';
+
+  let { navigation = false }: { navigation?: boolean } = $props();
+  let appWindow: ReturnType<typeof getCurrentWindow> | null = null;
+  let maximized = $state(false);
+  const path = $derived(page.url.pathname);
+  const innerTitle = $derived(path === '/version-manage' ? '版本选择' : path === '/version-setup' ? '版本设置' : '');
+  const active = $derived(isMorePage(path) ? '/logs' : path);
+
+  onMount(() => {
+    let disposed = false;
+    let off: (() => void) | undefined;
+    try {
+      appWindow = getCurrentWindow();
+      syncMaximized();
+      appWindow.onResized(syncMaximized).then((fn) => {
+        if (disposed) fn();
+        else off = fn;
+      }).catch(() => {});
+    } catch { /* 普通浏览器没有 Tauri 窗口 */ }
+    return () => { disposed = true; off?.(); };
+  });
+
+  function syncMaximized() {
+    appWindow?.isMaximized().then((v) => (maximized = v)).catch(() => {});
+  }
+</script>
+
+<header class="titlebar" data-tauri-drag-region>
+  {#if navigation && innerTitle}
+    <div class="inner" data-tauri-drag-region>
+      <button class="wb" aria-label="返回" title="返回 (Esc)" onclick={() => back()}>
+        <NavIcon name="back" size={16} />
+      </button>
+      <span data-tauri-drag-region>{innerTitle}</span>
+    </div>
+  {:else}
+    <div class="brand" data-tauri-drag-region title={`${APP_NAME} v${APP_VERSION}\n${APP_ATTRIBUTION}`}>
+      <span class="logo" data-tauri-drag-region>
+        <img width="30" height="30" src="/launcher-icon.png" alt="" draggable="false" />
+      </span>
+      <span class="name" data-tauri-drag-region>{APP_NAME}</span>
+    </div>
+    {#if navigation}
+      <nav use:slideSelection aria-label="主导航" use:arrowFocus={'horizontal'}>
+        {#each MAIN_ITEMS as item (item.href)}
+          <button class="tab" class:active={active === item.href}
+            aria-current={active === item.href ? 'page' : undefined}
+            onclick={() => { if (active !== item.href) void go(item.href); }}>
+            <span class="glyph" data-icon-slot={item.slot}><NavIcon name={item.icon} size={item.size} /></span>
+            {item.title}
+          </button>
+        {/each}
+      </nav>
+    {/if}
+  {/if}
+  <div class="wbtns">
+    <button class="wb" title="最小化" aria-label="最小化" onclick={() => appWindow?.minimize()}>
+      <NavIcon name="minimize" size={12} />
+    </button>
+    <button class="wb" title={maximized ? '还原' : '最大化'} aria-label={maximized ? '还原' : '最大化'}
+      onclick={() => appWindow?.toggleMaximize().then(syncMaximized)}>
+      <NavIcon name={maximized ? 'restore' : 'maximize'} size={12} />
+    </button>
+    <button class="wb close" title="关闭" aria-label="关闭" onclick={() => appWindow?.close()}>
+      <NavIcon name="close" size={12} />
+    </button>
+  </div>
+</header>
+
+<style>
+  .titlebar {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    flex: 0 0 var(--title-h);
+    color: var(--title-text);
+    background: transparent;
+    z-index: 2;
+  }
+  .brand, .inner, nav, .wbtns, .tab, .wb, .glyph, .logo { display: flex; align-items: center; }
+  .brand { padding-left: 20px; gap: 10px; }
+  .logo { width: 30px; height: 30px; justify-content: center; }
+  .logo img { pointer-events: none; image-rendering: pixelated; border-radius: 9px; }
+  .name { font-size: var(--fs-heading); letter-spacing: .02em; font-weight: 700; white-space: nowrap; }
+  .inner { grid-column: 1 / 3; gap: 8px; padding-left: 12px; font-size: 15px; }
+  nav { grid-column: 2; gap: 2px; padding: 4px; border-radius: 99px; }
+  .tab, .wb { color: inherit; justify-content: center; position: relative; }
+  .tab { min-height: max(34px, 1.85em); border-radius: 99px; gap: 8px; padding: 0 17px; font-weight: 550; }
+  .glyph { justify-content: center; width: 16px; }
+  .tab:hover, .wb:hover { background: var(--title-hover); }
+  .tab:active, .wb:active { background: var(--title-press); }
+  .tab.active {
+    color: var(--title-active);
+    font-weight: 700;
+  }
+  /* Extra vertical tolerance only. Preserve gaps for native window drag. */
+  .tab::after, .wb::after {
+    content: '';
+    position: absolute;
+    inset: -5px 0;
+  }
+  .wbtns { grid-column: 3; justify-self: end; margin-right: 12px; gap: 4px; }
+  .wb { width: 32px; height: 32px; border-radius: 50%; padding: 0; }
+  .wbtns .wb.close:hover { background: var(--hint-error); color: var(--on-action); }
+  @media (max-width: 850px) { .name { display: none; } }
+  @media (max-width: 740px) {
+    nav { gap: 3px; }
+    .tab { gap: 5px; padding-inline: 8px; }
+    .brand { padding-left: 9px; }
+    .wbtns { margin-right: 6px; }
+  }
+</style>

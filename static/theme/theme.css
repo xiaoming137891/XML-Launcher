@@ -1,0 +1,335 @@
+/* ============================================================================
+ * XML · 可选皮肤系统（独立样式文件）
+ * ----------------------------------------------------------------------------
+ * 设计原则：
+ *   1. 只有 html 上存在 data-ui-enabled="true" 时才会生效，默认完全不影响原版 UI。
+ *   2. 不修改任何页面 HTML / 业务 JS，只通过覆盖 CSS 变量与少量面板样式实现换肤。
+ *   3. 磨砂玻璃 / 纯色面板的配色与数值全部由 theme.js 计算后写入行内 CSS 变量。
+ *   4. WebView2 不支持 backdrop-filter 时，theme.js 会写 data-ui-fallback="solid"，
+ *      本文件随即关闭模糊并改用纯色面板。
+ * ========================================================================== */
+
+html[data-ui-enabled='true'] {
+  /* 把启动器原有主题变量映射到皮肤变量，页面代码无需任何改动 */
+  --bg: var(--ui-base, #1e1e2e);
+  --bg-deep: var(--ui-panel-deep, #171726);
+  --card: var(--ui-panel, #2a2a3c);
+  --card-hover: var(--ui-panel-hover, #32324a);
+  --border: var(--ui-border-color, #3a3a52);
+  --primary: var(--ui-primary, #4a9eff);
+  --primary-dim: var(--ui-primary-dim, #2f6fbf);
+  --text: var(--ui-text, #e6e6f2);
+  --text-dim: var(--ui-text-dim, #9a9ab0);
+}
+
+/* ---------------------------------------------------------------------------
+ * 全局背景：背景图 + 色调叠加层
+ * ------------------------------------------------------------------------- */
+html[data-ui-enabled='true'] body {
+  background-color: var(--ui-base, #1e1e2e);
+  background-image: var(--ui-bg-image, none);
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  background-attachment: fixed;
+  /* 文字样式：字体、字号、字重 */
+  font-family: var(--ui-font-family, 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif);
+  font-size: var(--ui-font-size, 14px);
+  font-weight: var(--ui-font-weight, 400);
+}
+
+/* 输入框、按钮跟随文字样式 */
+html[data-ui-enabled='true'] button,
+html[data-ui-enabled='true'] .input,
+html[data-ui-enabled='true'] .select,
+html[data-ui-enabled='true'] textarea {
+  font-family: inherit;
+  font-size: var(--ui-font-size, 14px);
+}
+html[data-ui-enabled='true'] .btn-sm,
+html[data-ui-enabled='true'] .btn.btn-sm {
+  font-size: calc(var(--ui-font-size, 14px) * 0.93);
+}
+html[data-ui-enabled='true'] .btn-text {
+  font-size: var(--ui-font-size, 14px);
+}
+
+/* 常用文字层级跟随基础字号 */
+html[data-ui-enabled='true'] .page-inner { font-size: var(--ui-font-size, 14px); }
+html[data-ui-enabled='true'] .ph h1 { font-size: calc(var(--ui-font-size, 14px) * 1.3); }
+html[data-ui-enabled='true'] .ph p { font-size: calc(var(--ui-font-size, 14px) * 0.86); }
+html[data-ui-enabled='true'] .my-card .t { font-size: var(--ui-font-size, 14px); }
+html[data-ui-enabled='true'] .my-card .s { font-size: calc(var(--ui-font-size, 14px) * 0.82); }
+html[data-ui-enabled='true'] .hero-title { font-size: calc(var(--ui-font-size, 14px) * 1.55); }
+html[data-ui-enabled='true'] .hero-sub { font-size: calc(var(--ui-font-size, 14px) * 0.86); }
+html[data-ui-enabled='true'] .account-name { font-size: calc(var(--ui-font-size, 14px) * 1.07); }
+html[data-ui-enabled='true'] .account-kind,
+html[data-ui-enabled='true'] .vc-meta { font-size: calc(var(--ui-font-size, 14px) * 0.82); }
+html[data-ui-enabled='true'] .vc-title { font-size: var(--ui-font-size, 14px); }
+
+/* 4 种背景填充模式 */
+html[data-ui-enabled='true'][data-ui-fill='cover'] body {
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+html[data-ui-enabled='true'][data-ui-fill='contain'] body {
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+html[data-ui-enabled='true'][data-ui-fill='stretch'] body {
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+html[data-ui-enabled='true'][data-ui-fill='tile'] body {
+  background-size: auto;
+  background-repeat: repeat;
+}
+
+/* 叠加色调：铺在背景图之上、应用内容之下 */
+html[data-ui-enabled='true'] body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--ui-tint, transparent);
+}
+
+html[data-ui-enabled='true'] #app,
+html[data-ui-enabled='true'] .app-root {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------------------------------------------------------------------------
+ * 磨砂玻璃：仅在 glass 系列且支持 backdrop-filter 时启用
+ * ------------------------------------------------------------------------- */
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .titlebar,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .pcl-sidebar,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .my-card,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .card,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .big-card,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .version-card,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .hit-card,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .version-pane,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .install-card,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .up-card,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .gate-card,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .dialog,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .download-dock > .panel,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .launch-panel,
+html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .hero {
+  -webkit-backdrop-filter: blur(var(--ui-blur, 18px)) saturate(1.18);
+  backdrop-filter: blur(var(--ui-blur, 18px)) saturate(1.18);
+}
+
+/* 纯色面板系列：明确关闭所有模糊，即使浏览器支持也不使用 */
+html[data-ui-enabled='true'][data-ui-category='solid'] .titlebar,
+html[data-ui-enabled='true'][data-ui-category='solid'] .pcl-sidebar,
+html[data-ui-enabled='true'][data-ui-category='solid'] .my-card,
+html[data-ui-enabled='true'][data-ui-category='solid'] .card,
+html[data-ui-enabled='true'][data-ui-category='solid'] .big-card,
+html[data-ui-enabled='true'][data-ui-category='solid'] .version-card,
+html[data-ui-enabled='true'][data-ui-category='solid'] .hit-card,
+html[data-ui-enabled='true'][data-ui-category='solid'] .version-pane,
+html[data-ui-enabled='true'][data-ui-category='solid'] .install-card,
+html[data-ui-enabled='true'][data-ui-category='solid'] .up-card,
+html[data-ui-enabled='true'][data-ui-category='solid'] .gate-card,
+html[data-ui-enabled='true'][data-ui-category='solid'] .dialog,
+html[data-ui-enabled='true'][data-ui-category='solid'] .download-dock > .panel,
+html[data-ui-enabled='true'][data-ui-category='solid'] .launch-panel,
+html[data-ui-enabled='true'][data-ui-category='solid'] .hero {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* 自动降级：不支持 backdrop-filter 时效果等同纯色面板 */
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .titlebar,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .pcl-sidebar,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .my-card,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .card,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .big-card,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .version-card,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .hit-card,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .version-pane,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .install-card,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .up-card,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .gate-card,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .dialog,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .download-dock > .panel,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .launch-panel,
+html[data-ui-enabled='true'][data-ui-fallback='solid'] .hero {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * 面板边框 / 悬浮态 / 主色强调
+ * ------------------------------------------------------------------------- */
+html[data-ui-enabled='true'] .titlebar,
+html[data-ui-enabled='true'] .pcl-sidebar,
+html[data-ui-enabled='true'] .my-card,
+html[data-ui-enabled='true'] .card,
+html[data-ui-enabled='true'] .big-card,
+html[data-ui-enabled='true'] .version-card,
+html[data-ui-enabled='true'] .hit-card,
+html[data-ui-enabled='true'] .version-pane,
+html[data-ui-enabled='true'] .install-card,
+html[data-ui-enabled='true'] .up-card,
+html[data-ui-enabled='true'] .gate-card,
+html[data-ui-enabled='true'] .dialog,
+html[data-ui-enabled='true'] .launch-panel,
+html[data-ui-enabled='true'] .hero,
+html[data-ui-enabled='true'] .download-dock > .panel {
+  border-color: var(--ui-border-soft, rgba(255, 255, 255, 0.06));
+}
+
+/* 首页启动面板 / 联机页顶部横幅：替换原有写死的深色渐变 */
+html[data-ui-enabled='true'] .launch-panel,
+html[data-ui-enabled='true'] .hero {
+  background: var(--ui-hero, linear-gradient(180deg, rgba(44, 44, 64, 0.9), rgba(38, 38, 54, 0.9)));
+}
+
+/* 主按钮与副标题沿用描边样式，避免自定义主色同时用于文字和背景。 */
+html[data-ui-enabled='true'] .btn-primary { color: var(--primary); }
+
+/* 选中态使用主题主色的半透明色 */
+html[data-ui-enabled='true'] .settings-tab.active,
+html[data-ui-enabled='true'] .my-li.active,
+html[data-ui-enabled='true'] .loader-row.selected,
+html[data-ui-enabled='true'] .row-item.selected {
+  background: var(--ui-accent-soft, rgba(74, 158, 255, 0.14));
+  border-color: var(--ui-accent-border, rgba(74, 158, 255, 0.35));
+}
+
+/* 浅色主题下，原有写死的白色悬浮层几乎不可见，这里统一替换 */
+html[data-ui-enabled='true'] .my-li:hover:not(.disabled),
+html[data-ui-enabled='true'] .settings-tab:hover,
+html[data-ui-enabled='true'] .btn-icon:hover:not(:disabled),
+html[data-ui-enabled='true'] .wb:hover,
+html[data-ui-enabled='true'] .loader-row:hover {
+  background: var(--ui-hover, rgba(255, 255, 255, 0.07));
+}
+
+/* ---------------------------------------------------------------------------
+ * 小 UI：侧边栏、首页卡片、设置选项卡
+ * 文字颜色、说明颜色、选中颜色、字号和导航项背景都可以在设置页调整。
+ * ------------------------------------------------------------------------- */
+html[data-ui-enabled='true'] .settings-tab,
+html[data-ui-enabled='true'] .side-list > .my-li {
+  color: var(--ui-nav-text, var(--ui-text));
+  background: var(--ui-nav-item-bg, transparent);
+}
+
+html[data-ui-enabled='true'] .settings-tab .st-title,
+html[data-ui-enabled='true'] .side-list > .my-li .t,
+html[data-ui-enabled='true'] .home-cards .big-card .title {
+  color: var(--ui-nav-text, var(--ui-text));
+  font-size: calc(var(--ui-font-size, 14px) * 0.96);
+}
+
+html[data-ui-enabled='true'] .settings-tab .st-desc,
+html[data-ui-enabled='true'] .side-list > .my-li .s,
+html[data-ui-enabled='true'] .home-cards .big-card .desc {
+  color: var(--ui-nav-dim, var(--ui-text-dim));
+  font-size: calc(var(--ui-font-size, 14px) * 0.8);
+}
+
+html[data-ui-enabled='true'] .settings-tab.active,
+html[data-ui-enabled='true'] .side-list > .my-li.active {
+  background: var(--ui-nav-active-soft, var(--ui-accent-soft));
+  border-color: var(--ui-nav-active-border, var(--ui-accent-border));
+  color: var(--ui-nav-active, var(--ui-primary));
+}
+
+html[data-ui-enabled='true'] .settings-tab.active .st-title,
+html[data-ui-enabled='true'] .side-list > .my-li.active .t,
+html[data-ui-enabled='true'] .settings-tab.active .st-icon {
+  color: var(--ui-nav-active, var(--ui-primary));
+}
+
+/* 输入框 / 下拉框 */
+html[data-ui-enabled='true'] .input,
+html[data-ui-enabled='true'] .select {
+  color: var(--ui-text, #e6e6f2);
+  border-color: var(--ui-border-color, #3a3a52);
+  background: var(--ui-panel-deep, #171726);
+}
+html[data-ui-enabled='true'] .input::placeholder,
+html[data-ui-enabled='true'] textarea::placeholder {
+  color: var(--ui-text-dim, #9a9ab0);
+  opacity: 0.7;
+}
+
+/* 标签 / 徽章 */
+html[data-ui-enabled='true'] .tag {
+  background: var(--ui-accent-soft, rgba(74, 158, 255, 0.13));
+  color: var(--ui-primary, #9ccbff);
+}
+
+/* 滚动条适配浅色 / 深色 */
+html[data-ui-enabled='true'][data-ui-mode='light'] ::-webkit-scrollbar-thumb {
+  background: rgba(20, 30, 50, 0.22);
+}
+html[data-ui-enabled='true'][data-ui-mode='light'] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(20, 30, 50, 0.34);
+}
+html[data-ui-enabled='true'][data-ui-mode='dark'] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+}
+html[data-ui-enabled='true'][data-ui-mode='dark'] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* ---------------------------------------------------------------------------
+ * 自定义图标
+ * 说明：theme.js 会把已设置的槽位写入 data-ui-icon-slots，
+ *       例如 data-ui-icon-slots="avatar side6 primary"。
+ * ------------------------------------------------------------------------- */
+
+/* 顶部头像（标题栏左侧 logo） */
+html[data-ui-enabled='true'][data-ui-icon-slots~='avatar'] .titlebar .logo {
+  background-image: var(--ui-icon-avatar);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+html[data-ui-enabled='true'][data-ui-icon-slots~='avatar'] .titlebar .logo img {
+  opacity: 0;
+}
+
+/* 绑定功能而非排列顺序，沿用此前保存的导航图标。 */
+html[data-ui-enabled='true'][data-ui-icon-slots~='avatar'] .titlebar .logo { width: 24px; height: 24px; background-size: contain; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='avatar'] .titlebar .logo svg { display: none; }
+html[data-ui-enabled='true'] [data-icon-slot] {
+  background: var(--custom-icon, none) center / contain no-repeat;
+}
+html[data-ui-enabled='true'] [data-icon-slot] svg { opacity: var(--original-icon, 1); }
+html[data-ui-enabled='true'][data-ui-icon-slots~='side1'] [data-icon-slot='side1'] { --custom-icon: var(--ui-icon-side1); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='side2'] [data-icon-slot='side2'] { --custom-icon: var(--ui-icon-side2); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='side3'] [data-icon-slot='side3'] { --custom-icon: var(--ui-icon-side3); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='side4'] [data-icon-slot='side4'] { --custom-icon: var(--ui-icon-side4); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='side5'] [data-icon-slot='side5'] { --custom-icon: var(--ui-icon-side5); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='side6'] [data-icon-slot='side6'] { --custom-icon: var(--ui-icon-side6); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='side7'] [data-icon-slot='side7'] { --custom-icon: var(--ui-icon-side7); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='side8'] [data-icon-slot='side8'] { --custom-icon: var(--ui-icon-side8); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='tab1'] [data-icon-slot='tab1'] { --custom-icon: var(--ui-icon-tab1); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='tab2'] [data-icon-slot='tab2'] { --custom-icon: var(--ui-icon-tab2); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='tab3'] [data-icon-slot='tab3'] { --custom-icon: var(--ui-icon-tab3); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='tab4'] [data-icon-slot='tab4'] { --custom-icon: var(--ui-icon-tab4); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='tab5'] [data-icon-slot='tab5'] { --custom-icon: var(--ui-icon-tab5); --original-icon: 0; }
+html[data-ui-enabled='true'][data-ui-icon-slots~='tab6'] [data-icon-slot='tab6'] { --custom-icon: var(--ui-icon-tab6); --original-icon: 0; }
+
+/* 功能按钮图标（主按钮前缀） */
+html[data-ui-enabled='true'][data-ui-icon-slots~='primary'] .btn-primary::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  background-image: var(--ui-icon-primary);
+  background-repeat: no-repeat;
+  background-position: center center;
+  background-size: contain;
+}
+
+/* 减少动画偏好时不做额外处理，保持系统设置 */

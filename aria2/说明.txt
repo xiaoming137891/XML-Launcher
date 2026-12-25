@@ -1,0 +1,4 @@
+﻿aria2 1.37.0 win-64bit
+来源：https://github.com/aria2/aria2/releases
+许可证：GPLv2，详见 COPYING
+启动器只会在下载大文件时调用 aria2c.exe，小文件仍使用内置下载器。

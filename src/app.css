@@ -1,0 +1,512 @@
+/* XML — grouped content and floating navigation. Theme colors remain overridable. */
+:root {
+  --bg: #e8f1fb;
+  --bg-deep: #f4f7fb;
+  --paper: #fff;
+  --ink: #001d43;
+  --card: var(--paper);
+  --card-hover: #eef6fe;
+  --border: #bdccde;
+  --primary: #095bb5;
+  --primary-dim: #074e9e;
+  --text: #162b43;
+  --text-dim: #495f76;
+  --ok: #14633e;
+  --warn: #8b5100;
+  --err: #b0323d;
+  --radius-sm: 11px;
+  --radius: 17px;
+  --radius-lg: 23px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-pane: clamp(15px, 2vw, 26px);
+  --fs-body: var(--ui-font-size, .875rem);
+  --fs-caption: calc(var(--fs-body) * .857);
+  --fs-label: calc(var(--fs-body) * .929);
+  --fs-heading: calc(var(--fs-body) * 1.143);
+  --fs-title: calc(var(--fs-body) * 1.57);
+  --lh-title: 1.25;
+  --lh-heading: 1.36;
+  --lh-body: 1.55;
+  --lh-caption: 1.45;
+  --tracking-title: -.015em;
+  --dur-press: 100ms;
+  --dur-fade: 90ms;
+  --dur-fast: 160ms;
+  --dur-reveal: 210ms;
+  --dur-ui: 340ms;
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --spring-ui: cubic-bezier(.22, .75, .22, 1);
+  --nav-w: 140px;
+  --title-h: max(62px, calc(var(--fs-body) * 2 + 22px));
+  --title-active: var(--primary-dim);
+  --pcl-hover: color-mix(in srgb, var(--primary) 8%, transparent);
+  --pcl-active: color-mix(in srgb, var(--primary) 13%, transparent);
+  --shade: var(--ink);
+  --edge-light: color-mix(in srgb, var(--paper) 60%, transparent);
+  --edge: inset 0 1px 0 var(--edge-light);
+  --shadow-1: 0 1px 3px color-mix(in srgb, var(--shade) 6%, transparent),
+    0 6px 18px color-mix(in srgb, var(--shade) 4%, transparent);
+  --shadow-2: 0 2px 5px color-mix(in srgb, var(--shade) 10%, transparent),
+    0 8px 24px color-mix(in srgb, var(--shade) 13%, transparent);
+  --shadow-3: 0 4px 12px color-mix(in srgb, var(--shade) 16%, transparent),
+    0 20px 52px color-mix(in srgb, var(--shade) 25%, transparent);
+  --pcl-shadow: var(--shadow-1);
+  --action: color-mix(in srgb, var(--primary) 82%, var(--ink));
+  --on-action: var(--paper);
+  --action-hover: color-mix(in srgb, var(--action) 94%, var(--on-action));
+  --focus: var(--primary-dim);
+  --title-text: var(--text);
+  --launch-height: max(61px, calc(var(--fs-body) * 2.8 + 12px));
+  --title-hover: var(--pcl-hover);
+  --title-press: var(--pcl-active);
+  --content-solid: var(--card);
+  --lens: var(--content-solid);
+  --lens-active: color-mix(in srgb, var(--primary) 9%, var(--lens));
+  --track-bg: color-mix(in srgb, var(--text) 8%, transparent);
+  --glass-rim: color-mix(in srgb, var(--paper) 64%, transparent);
+  --glass-inset: inset 0 -1px 1px color-mix(in srgb, var(--text) 8%, transparent), inset 0 1px 1px var(--glass-rim);
+  --sidebar: color-mix(in srgb, var(--content-solid) 71%, transparent);
+  --surface: color-mix(in srgb, var(--content-solid) 79%, transparent);
+  --frost: blur(var(--ui-blur, 24px)) saturate(1.4);
+  --scrim: color-mix(in srgb, var(--shade) 38%, transparent);
+  --muted: color-mix(in srgb, var(--text-dim) 80%, var(--text));
+  --selected: var(--ui-nav-active, var(--primary-dim));
+  --hint-info: var(--action);
+  --hint-ok: color-mix(in srgb, var(--ok) 86%, var(--ink));
+  --hint-error: color-mix(in srgb, var(--err) 88%, var(--ink));
+}
+@supports (animation-timing-function: linear(0, 1)) {
+  /* Sample the same critically damped step as springUI in lib/motion.ts. */
+  :root { --spring-ui: linear(0, 0.0407, 0.1331, 0.2464, 0.3627, 0.472, 0.5697, 0.6541, 0.7253, 0.7842, 0.8323, 0.8712, 0.9023, 0.927, 0.9465, 0.9618, 0.9737, 0.983, 0.9902, 0.9957, 1); }
+}
+
+html[data-ui-enabled='true'] {
+  --sidebar: color-mix(in srgb, var(--content-solid) 80%, transparent);
+  --content-solid: var(--ui-base);
+  --title-text: var(--ui-nav-text, var(--text));
+  --title-hover: var(--ui-hover, var(--pcl-hover));
+  --title-press: var(--pcl-active);
+  --title-active: var(--ui-nav-active, var(--primary));
+}
+@supports (color: rgb(from currentColor r g b / 1)) {
+  html[data-ui-enabled='true'] { --content-solid: rgb(from var(--card) r g b / 1); }
+}
+/* Keep the filled primary readable even with a very pale or very dark user accent. */
+@supports (color: oklch(from currentColor l c h)) {
+  html[data-ui-enabled='true'] { --action: oklch(from var(--primary) min(l, .52) c h); }
+  html[data-ui-enabled='true'][data-ui-mode='dark'] { --action: oklch(from var(--primary) max(l, .78) c h); }
+}
+html[data-ui-category='solid'], html[data-ui-fallback='solid'] {
+  --frost: none;
+  --sidebar: var(--content-solid);
+  --surface: var(--content-solid);
+}
+html[data-ui-mode='dark']:not([data-ui-enabled='true']), html[data-system-dark] {
+  --bg: #101a2a;
+  --bg-deep: #111925;
+  --card: #192332;
+  --card-hover: #253345;
+  --text: #eff5ff;
+  --text-dim: #b4c5dc;
+  --primary: #8ec4ff;
+  --border: #47576d;
+}
+html[data-ui-mode='dark'], html[data-system-dark] {
+  --shade: color-mix(in srgb, var(--ink) 15%, black);
+  --edge-light: color-mix(in srgb, var(--paper) 10%, transparent);
+  --action: color-mix(in srgb, var(--primary) 80%, var(--paper));
+  --on-action: var(--ink);
+  --hint-ok: var(--ok);
+  --lens: color-mix(in srgb, var(--paper) 11%, var(--content-solid));
+  --lens-active: color-mix(in srgb, var(--primary) 16%, var(--content-solid));
+  --selected: color-mix(in srgb, var(--ui-nav-active, var(--primary)) 66%, var(--paper));
+  --hint-error: var(--err);
+  --scrim: color-mix(in srgb, var(--shade) 58%, transparent);
+  color-scheme: dark;
+  --glass-rim: color-mix(in srgb, var(--paper) 12%, transparent);
+  --ok: #76daa2;
+  --warn: #f0b550;
+  --err: #ff9e9e;
+  --primary-dim: var(--primary);
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  color: var(--text);
+  background: var(--bg);
+  font: var(--fs-body)/var(--lh-heading) "Segoe UI Variable", "Microsoft YaHei UI", system-ui, sans-serif;
+  overflow: hidden;
+  user-select: none;
+  accent-color: var(--primary);
+}
+html:not([data-ui-enabled='true']) body {
+  background: radial-gradient(ellipse at 3% 6%, color-mix(in srgb, var(--primary) 19%, var(--bg)), transparent 57%),
+    radial-gradient(ellipse at 90% 90%, color-mix(in srgb, var(--primary) 11%, var(--bg)), transparent 54%), var(--bg);
+}
+/* Theme styles may supply translucent panels even for the solid preset. */
+.app-root :is(.card, .my-card) {
+  background-color: var(--content-solid);
+  backdrop-filter: none !important;
+}
+/* Release the space on the first frame of a fold. The outgoing body stays
+   behind the next card while Svelte fades it, without interpolating height. */
+.fold-panel { position: relative; isolation: isolate; }
+.fold-panel.collapsed > .fold-body {
+  position: absolute;
+  inset: 100% 0 auto;
+  background: var(--content-solid);
+  border-radius: 0 0 var(--radius) var(--radius);
+  pointer-events: none;
+}
+.floating-surface {
+  background: var(--surface);
+  -webkit-backdrop-filter: var(--frost);
+  backdrop-filter: var(--frost);
+  border: 1px solid var(--glass-rim);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--edge), var(--shadow-3);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root, html[data-ui-enabled='true'] {
+    --sidebar: var(--content-solid);
+    --surface: var(--content-solid);
+    --frost: none;
+  }
+  html[data-ui-enabled='true'] .titlebar { background: var(--content-solid); }
+  .app-root :is(.titlebar, .pcl-sidebar, .floating-surface, .hint) {
+    backdrop-filter: none !important;
+  }
+  .app-root :is(.input, .select) { background: var(--content-solid); }
+}
+@media (prefers-contrast: more) {
+  :root, html[data-ui-enabled='true'] { --muted: var(--text); --text-dim: var(--text); --focus: var(--text); }
+  .app-root :is(.titlebar, .pcl-sidebar, .card, .my-card, .floating-surface, .hint) {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+  }
+  .app-root :is(.btn, .input, .select) { border-color: currentColor; }
+}
+#app, .app-root { height: 100%; }
+.app-root { display: flex; flex-direction: column; }
+a { color: var(--primary-dim); text-decoration: none; }
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 23%, transparent); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--text) 42%, transparent); }
+
+.pcl-split, .pcl-pane, .pcl-sidebar {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.pcl-split { flex: 1; overflow: hidden; }
+.pcl-pane, .pcl-sidebar { flex-direction: column; overflow: auto; }
+.pcl-pane { flex: 1; padding: 6px var(--space-pane) var(--space-pane); gap: 14px; scroll-padding-block: 14px 75px; }
+.pcl-sidebar {
+  flex: 0 0 var(--nav-w);
+  margin: 5px 0 14px 14px;
+  padding: 10px 6px;
+  gap: 3px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--glass-rim);
+  background: var(--sidebar);
+  box-shadow: var(--glass-inset), var(--shadow-1);
+  -webkit-backdrop-filter: var(--frost);
+  backdrop-filter: var(--frost);
+  position: relative;
+  z-index: 1;
+}
+.pcl-section { color: var(--ui-nav-dim, var(--muted)); font-size: var(--fs-caption); padding: 13px 12px 6px; }
+.pcl-section:first-child { padding-top: 3px; }
+.pcl-nav-item {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 38px;
+  border-radius: 14px;
+  gap: 9px;
+  width: 100%;
+  padding: 0 15px 0 20px;
+  text-align: left;
+  color: var(--ui-nav-text, var(--text));
+  background: var(--ui-nav-item-bg, transparent);
+  --press-scale: .98;
+}
+.pcl-nav-item:hover:not(:disabled) { background: var(--pcl-hover); color: var(--primary-dim); }
+.pcl-nav-item.active {
+  color: var(--selected);
+  font-weight: 600;
+  background: var(--ui-nav-active-soft, var(--pcl-active));
+}
+
+
+button {
+  font: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: var(--text);
+}
+/* Preserve native click cancellation, keyboard activation and disabled state. */
+:where(button, a[href], [role='button'], summary) {
+  transition: transform var(--dur-ui) var(--spring-ui), opacity var(--dur-fast) var(--ease-out);
+}
+:is(button, a[href], [role='button'], summary):active:not(:disabled, [aria-disabled='true']) {
+  opacity: .82;
+  transition-duration: var(--dur-press);
+  transition-timing-function: var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(button, a[href], [role='button'], summary):active:not(:disabled, [aria-disabled='true']) {
+    transform: scale(var(--press-scale, .97));
+  }
+}
+.app-root :is(button, a[href], [role='button'], summary, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.titlebar, .app-root :is(.btn-primary, .dock-btn, .hint, [aria-pressed='true'].chosen) {
+  --focus: currentColor;
+}
+button:disabled { cursor: not-allowed; opacity: .55; filter: saturate(.3); }
+.btn, .btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+}
+.btn {
+  gap: 6px;
+  padding: 0 14px;
+  border-radius: 99px;
+  min-height: max(34px, 1.95em);
+  font-size: var(--fs-body);
+  white-space: nowrap;
+}
+.btn-primary, .btn-secondary, .btn-danger {
+  border: 1px solid currentColor;
+  background: var(--content-solid);
+}
+.app-root .btn.btn-primary {
+  border-color: transparent;
+  color: var(--on-action);
+  background: var(--action);
+  font-weight: 600;
+  box-shadow: var(--edge), var(--shadow-1);
+}
+.app-root .btn.btn-primary:hover:not(:disabled) { background: var(--action-hover); }
+.btn-secondary { border-color: var(--border); }
+.btn-secondary:hover:not(:disabled) {
+  background: var(--pcl-hover);
+  color: var(--primary-dim);
+}
+.btn-text { color: var(--primary-dim); padding: 0 6px; height: 26px; }
+.btn-text:hover:not(:disabled) { text-decoration: underline; }
+.btn-icon { width: 32px; padding: 0; border-radius: 50%; color: var(--text-dim); line-height: 1; }
+.btn-icon:hover:not(:disabled) { background: var(--pcl-active); color: var(--primary); }
+.btn-danger { color: var(--err); }
+.btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--err) 10%, transparent); }
+.btn-sm { min-height: max(29px, 1.85em); padding: 0 11px; font-size: var(--fs-label); }
+.btn-block { width: 100%; }
+
+.card { background: var(--card); border-radius: var(--radius); box-shadow: var(--pcl-shadow); }
+.input, .select {
+  min-height: max(33px, 2em);
+  padding: 0 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  outline: none;
+  font: inherit;
+  font-size: var(--fs-label);
+  min-width: 0;
+}
+.input:hover, .select:hover { border-color: var(--primary); }
+.input:focus, .select:focus { border-color: var(--primary); box-shadow: 0 0 0 1px var(--pcl-active); }
+.app-root :is(.input, textarea)::placeholder,
+html[data-ui-enabled='true'] .app-root :is(.input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.label { color: var(--muted); font-size: var(--fs-label); }
+
+.skeleton {
+  background: var(--bg-deep);
+  animation: shimmer 1.4s ease-in-out infinite alternate;
+  border-radius: var(--radius-sm);
+}
+@keyframes shimmer { to { opacity: .55; } }
+.spin {
+  width: 16px; height: 16px;
+  border: 2px solid var(--pcl-active);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+  display: inline-block;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row { display: flex; align-items: center; }
+.gap-8 { gap: 8px; }
+.gap-12 { gap: 12px; }
+.grow { flex: 1; }
+@media (prefers-reduced-motion: reduce) {
+  /* Also stop transforms from a JS transition already in progress. */
+  .app-root :is(.dialog, .hint, .download-dock .panel, .material-list, .fold-panel, .fold-body, .vactions) { transform: none !important; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+/* A transparent title region retains native window dragging around the floating controls. */
+.app-root .titlebar { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.titlebar nav, .titlebar .inner .wb, .titlebar .wbtns {
+  background: var(--sidebar);
+  border: 1px solid var(--glass-rim);
+  box-shadow: var(--glass-inset), var(--shadow-1);
+  -webkit-backdrop-filter: var(--frost);
+  backdrop-filter: var(--frost);
+}
+.titlebar .wbtns { border-radius: 99px; padding: 2px; }
+.titlebar nav .tab, .selection-track > button[aria-pressed] { touch-action: pan-y; }
+.selection-track { position: relative; isolation: isolate; }
+.selection-lens {
+  position: absolute;
+  visibility: hidden;
+  z-index: -1;
+  pointer-events: none;
+  transform-origin: 0 0;
+  border-radius: 99px;
+  background: var(--content-solid);
+  box-shadow: var(--glass-inset), 0 1px 4px color-mix(in srgb, var(--shade) 16%, transparent);
+}
+.pcl-sidebar .selection-lens {
+  background: var(--ui-nav-active-soft, var(--pcl-active));
+  box-shadow: none;
+  border-radius: 14px;
+}
+.app-root .selection-track :is(.pcl-nav-item.active, .tab.active, .chosen, button[aria-pressed='true'], a[aria-current='page']) {
+  background: transparent;
+  color: var(--selected);
+  font-weight: 650;
+  box-shadow: none;
+  border-color: transparent;
+}
+.app-root .selection-track .return { margin-right: 8px; }
+.app-root .selection-track.selection-held .selection-lens {
+  background: var(--content-solid);
+  box-shadow: var(--glass-inset), var(--shadow-2);
+}
+.app-root :is(.models,.log-tabs,.room-tabs,.seg).selection-track {
+  padding: 4px;
+  border-radius: var(--radius);
+  background: var(--track-bg);
+  gap: 2px;
+}
+.app-root :is(.models,.log-tabs,.room-tabs,.seg).selection-track > :is(button,a) {
+  min-height: max(31px, 1.85em);
+  color: var(--text);
+  border-radius: 99px;
+}
+.app-root :is(.models,.log-tabs,.room-tabs,.seg).selection-track > :is([aria-current='page'],[aria-pressed='true']) { color: var(--selected); }
+.app-root nav.pcl-sidebar .pcl-nav-item { min-height: 39px; padding-left: 11px; }
+.app-root .pcl-sidebar .tab-row .pcl-nav-item { padding: 0 27px 0 9px; font-size: min(16px, var(--fs-body)); gap: 7px; }
+.pcl-sidebar .tab-row .refresh { right: 1px; }
+.app-root .pcl-sidebar:not(.launch-left) { font-size: min(var(--fs-body), 17px); }
+.app-root :is(.btn,.input,.select) { font-variant-numeric: tabular-nums; }
+:where(.app-root) input[type='range'] { cursor: pointer; }
+.app-root input[type='checkbox'][role='switch'] {
+  appearance: none; cursor: pointer; flex: none;
+  height: 25px; width: 43px; padding: 3px; margin: 2px;
+  background: color-mix(in srgb, var(--text) 50%, var(--content-solid));
+  border-radius: 99px; border: 0;
+}
+.app-root input[type='checkbox'][role='switch']::before {
+  display: block; content: ''; height: 19px; width: 19px;
+  background: var(--paper); border-radius: 50%; box-shadow: var(--shadow-1);
+  transition: transform var(--dur-reveal) var(--spring-ui);
+}
+.app-root input[type='checkbox'][role='switch']:checked { background: var(--action); }
+.app-root input[type='checkbox'][role='switch']:checked::before { transform: translateX(18px); background: var(--on-action); }
+.app-root input[type='checkbox'][role='switch']:disabled { opacity: .55; cursor: not-allowed; }
+@media (prefers-reduced-motion: no-preference) {
+  .app-root input[type='checkbox'][role='switch']:active::before { transform: scale(1.12); }
+  .app-root input[type='checkbox'][role='switch']:checked:active::before { transform: translateX(18px) scale(1.12); }
+}
+@media (pointer: coarse) {
+  .app-root :is(button, .btn, .btn-icon, .pcl-nav-item, .input, .select) { min-height: 44px; min-width: 44px; }
+  .app-root .pcl-sidebar .tab-row .pcl-nav-item { padding-right: 42px; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .app-root :is(.titlebar nav,.titlebar .wbtns,.dialog,.pcl-sidebar,.floating-surface,.hint,.download-dock > .panel) {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .app-root .selection-lens { border: 1px solid var(--selected); }
+  .app-root :is(.pcl-sidebar,.floating-surface,.titlebar nav,.titlebar .wbtns) { background: var(--content-solid); }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  .app-root :is([aria-pressed='true'], [aria-current='page']) { text-decoration: underline; }
+  .app-root :is(.titlebar nav,.titlebar .wbtns, input[role='switch']) { outline: 1px solid currentColor; }
+}
+@media (forced-colors: active) {
+  .app-root input[type='checkbox'][role='switch'] { appearance: auto; }
+  .app-root input[type='checkbox'][role='switch']::before { display: none; }
+}
+
+
+/* The functional glass stays separate from opaque, scrollable content. */
+.app-root .titlebar nav, .app-root .titlebar .wbtns,
+.app-root .pcl-sidebar, .app-root .floating-surface {
+  background-image: linear-gradient(158deg, color-mix(in srgb, var(--glass-rim) 48%, transparent), transparent 39%),
+                    linear-gradient(332deg, color-mix(in srgb, var(--primary) 4%, transparent), transparent 42%);
+}
+.app-root .titlebar nav { box-shadow: var(--glass-inset), var(--shadow-2); }
+
+@media (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  .selection-track .selection-lens { overflow: hidden; }
+  .selection-track .selection-lens::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(ellipse at center top, color-mix(in srgb, var(--paper) 37%, transparent), transparent 67%);
+    opacity: 0;
+    transform: translateX(var(--glint-x, 0));
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+  .selection-held .selection-lens::before { opacity: 1; }
+}
+.app-root .selection-track:not(.selection-vertical) .selection-lens {
+  border-radius: 99px;
+  background: var(--lens);
+  box-shadow: var(--glass-inset), 0 1px 5px color-mix(in srgb, var(--shade) 17%, transparent);
+}
+.app-root .selection-track.selection-held .selection-lens {
+  background: var(--lens-active);
+  box-shadow: var(--glass-inset), var(--shadow-2);
+}
+.app-root .selection-track.selection-held :is(button, a) { cursor: grabbing; background-color: transparent; }
+.selection-vertical .pcl-nav-item { touch-action: pan-x; }
+.selection-vertical.selection-scrollable .pcl-nav-item { touch-action: pan-y; }
+.app-root input[type='checkbox'][role='switch'] { touch-action: pan-y; }
+@media (prefers-reduced-motion: no-preference) {
+  .app-root input[type='checkbox'][role='switch'].thumb-held::before,
+  .app-root input[type='checkbox'][role='switch'].thumb-held:checked::before {
+    transform: translateX(var(--thumb-x)) scale(1.12);
+    transition: none;
+  }
+}
+.app-root .pcl-sidebar > .pcl-nav-item { padding-inline: 10px 5px; font-size: min(var(--fs-body), 16px); gap: 7px; }
+.app-root .btn-text { height: auto; min-height: max(30px, 1.8em); }
+.app-root :where(button, a, input, select, summary):focus-visible { outline-offset: 2px; }
+.app-root .pcl-pane :where(button, a, input, select, summary) { scroll-margin-block: var(--space-sm); }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .app-root :is(.titlebar nav,.titlebar .wbtns,.pcl-sidebar,.floating-surface) { background-image:none; }
+}
+

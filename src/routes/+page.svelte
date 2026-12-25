@@ -1,0 +1,471 @@
+<script lang="ts">
+  import { openUrl } from '@tauri-apps/plugin-opener';
+  import { selection as slideSelection } from '$lib/selection';
+  import { importPack } from '$lib/modpacks';
+  import GameUpdateNotice from '$lib/components/GameUpdateNotice.svelte';
+  import { foldLayout } from '$lib/motion';
+  import { onMount, onDestroy } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { get } from 'svelte/store';
+  import { hintErrorLog } from '$lib/stores/hint';
+  import { refreshVersions, selectVersion } from '$lib/version-selection';
+  import LoadingSpinner from '$lib/components/LoadingSpinner.svelte';
+  import NavIcon from '$lib/components/NavIcon.svelte';
+  import MicrosoftLogin from '$lib/components/MicrosoftLogin.svelte';
+  import MyCard from '$lib/components/MyCard.svelte';
+  import Modal from '$lib/components/Modal.svelte';
+  import AccountAvatar from '$lib/components/AccountAvatar.svelte';
+  import VersionList from '$lib/components/VersionList.svelte';
+  import VersionIconPicker from '$lib/components/VersionIconPicker.svelte';
+  import { call, CMD, onEvent } from '$lib/api';
+  import type { Account, GameState, LocalVersion } from '$lib/types';
+  import {
+    settings,
+    versions,
+    currentVersion,
+    currentAccount,
+    gameState,
+    hint,
+    accounts,
+    progressHint,
+    finishProgressHint
+  } from '$lib/stores/app';
+
+  const initialAccount = get(currentAccount);
+  let loginKind = $state(initialAccount?.kind === 'microsoft' ? 'microsoft' : 'offline');
+  const offlineAccounts = $derived($accounts.accounts.filter((a) => a.kind === 'offline'));
+  let playerName = $state(initialAccount?.kind === 'offline' ? initialAccount.name :
+    get(accounts).accounts.find((a) => a.kind === 'offline')?.name ?? '');
+  const profile = $derived(loginKind === 'offline'
+    ? offlineAccounts.find((a) => a.name.toLowerCase() === playerName.trim().toLowerCase())
+    : $currentAccount?.kind === 'microsoft' ? $currentAccount : $accounts.accounts.find((a) => a.kind === 'microsoft'));
+
+  const visibleVersions = $derived($versions.filter(v => !v.profile?.hidden));
+  const versionCount = $derived(visibleVersions.length);
+  let busy = $state(false);
+  let repairing = $state(false);
+  let progressHintId = $state(0);
+  let confirmStop = $state(false);
+  let support = $state<'author'|'game'|null>(null);
+  let launches = $state(0);
+  const authorMilestones = [10,20,40,60,80,100,120,150,200,250,300,350,400,500,600,700,800,900,1000,1200,1400,1600,1800,2000];
+  const gameMilestones = [3,8,15,30,50,70,90,110,130,180,220,280,330,380,450,550,660,750,880,950,1100,1300,1500,1700,1900];
+  function afterLaunch() {
+    try {
+      launches = (Number(localStorage.getItem('xml.launches')) || 0) + 1;
+      localStorage.setItem('xml.launches',String(launches));
+      if (loginKind==='microsoft' || $accounts.accounts.some(a=>a.kind==='microsoft')) localStorage.setItem('xml.licensed','yes');
+      if (authorMilestones.includes(launches)) support='author';
+      if (loginKind!=='microsoft' && gameMilestones.includes(launches) && !localStorage.getItem('xml.licensed')) support='game';
+    } catch { /* Local preferences are optional. */ }
+  }
+  async function supportLink() {
+    const url = support==='game'
+      ? 'https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj'
+      : 'https://meloong.com/afd/a/LTCat';
+    support=null;
+    try { await openUrl(url); } catch {hint('error','无法打开外部链接，请检查默认浏览器');}
+  }
+  let iconTarget = $state<LocalVersion | null>(null);
+  let unlisten: Array<() => void> = [];
+
+  const selectedObj = $derived(visibleVersions.find((v) => v.name === $currentVersion) ?? visibleVersions[0] ?? null);
+  const selected = $derived(selectedObj?.name ?? '');
+  $effect(() => {
+    if (selected && selected !== $currentVersion && $versions.some(v => v.name === $currentVersion && v.profile?.hidden)) {
+      void selectVersion(selected);
+    }
+  });
+  const installing = $derived(selectedObj?.installing ?? false);
+  const running = $derived($gameState.running);
+
+  let disposed = false;
+  async function subscribe() {
+    const listeners = await Promise.all([
+      onEvent<{ level: string; text: string }>('game-log', (p) => {
+        if (p.level === 'ERROR') hintErrorLog(p.text);
+      }),
+      onEvent<{ code: number; crashed: boolean; crashReport?: string }>('game-exit', (event) => {
+        if (event.crashed) {
+          hint('error', event.crashReport ? '游戏崩溃，可在日志页查看崩溃报告' : '游戏异常退出');
+        } else {
+          hint('success', '游戏已退出');
+        }
+        pollState();
+      })
+    ]);
+    if (disposed) listeners.forEach((off) => off());
+    else unlisten.push(...listeners);
+  }
+
+  onMount(() => {
+    void pollState();
+    void subscribe();
+    void call<string>(CMD.requestedInstance).then(r => {
+      if (disposed) return;
+      if (r.code >= 400) { hint('error', r.msg); return; }
+      if (!r.data) return;
+      const requested = visibleVersions.find(v => v.name === r.data);
+      if (!requested) { hint('info', '此版本已隐藏或移除，请在版本选择中确认'); return; }
+      if (!busy && !running) void selectAndLaunch(requested);
+    });
+    const timer = setInterval(pollState, 2500);
+    unlisten.push(() => clearInterval(timer));
+  });
+
+  onDestroy(() => {
+    disposed = true;
+    for (const u of unlisten) u();
+  });
+
+  async function pollState() {
+    const s = await call<GameState>(CMD.getGameState);
+    if (s.code === 200 && s.data) gameState.set(s.data);
+  }
+
+  // 只有明确启动时才把新输入的离线名加入账号列表，切换选项卡不会修改账号。
+  async function prepareAccount() {
+    let target = profile;
+    if (!target && loginKind === 'offline') {
+      const name = playerName.trim();
+      if (!name) {
+        if (!$currentAccount) return true; // 保留后端默认的 Player
+        hint('info', '请先输入游戏用户名');
+        return false;
+      }
+      const added = await call<Account>(CMD.addOfflineAccount, { name });
+      if (added.code !== 200 || !added.data) {
+        hint('error', added.msg);
+        return false;
+      }
+      target = added.data;
+      accounts.set({ ...$accounts, accounts: [...$accounts.accounts, target] });
+    }
+    if (!target) {
+      hint('info', '请先登录微软账号');
+      return false;
+    }
+    if (target.id === $accounts.selected) return true;
+    const result = await call(CMD.selectAccount, { id: target.id });
+    if (result.code !== 200) {
+      hint('error', result.msg);
+      return false;
+    }
+    accounts.set({ ...$accounts, selected: target.id });
+    if ($settings) settings.set({ ...$settings, selected_account: target.id });
+    return true;
+  }
+
+  async function selectAndLaunch(v: LocalVersion) {
+    if (selected !== v.name) await selectVersion(v.name);
+    await launch(v.name);
+  }
+
+  async function launch(versionName?: string) {
+    if (busy || repairing) return;
+    const name = versionName || selected;
+    const target = $versions.find((v) => v.name === name);
+    if (!name || !target) {
+      hint('error', '请先选择或安装一个游戏版本');
+      return;
+    }
+    if (target.profile?.login_mode && loginKind!==target.profile.login_mode) {
+      loginKind=target.profile.login_mode;
+      hint('info',loginKind==='microsoft'?'此版本要求正版登录，请选择微软账号后启动':'此版本要求离线登录，请确认用户名后启动');
+      return;
+    }
+    if (target.installing) {
+      hint('info', '该版本还在下载/安装中，完成后再启动');
+      return;
+    }
+    if (running) {
+      confirmStop = true;
+      return;
+    }
+    busy = true;
+    try {
+      if (!(await prepareAccount())) return;
+      progressHintId = progressHint('正在检查文件并启动游戏…');
+      const r = await call<GameState>(CMD.launchGame, { version: name });
+      if (r.code === 200 && r.data) {
+        gameState.set(r.data);
+        afterLaunch();
+        finishProgressHint(progressHintId, 'success', '游戏已启动，等待主菜单加载…');
+        hint('info', `PID ${r.data.pid} · 日志实时输出中`);
+      } else {
+        finishProgressHint(progressHintId, 'error', `启动失败：${r.msg}`);
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function stopGame() {
+    confirmStop = false;
+    const r = await call(CMD.stopGame);
+    if (r.code === 200) {
+      hint('success', '已发送终止指令');
+      await pollState();
+    } else {
+      hint('error', r.msg);
+    }
+  }
+
+  async function repair() {
+    if (!selected) return;
+    repairing = true;
+    const id = progressHint('正在校验主 jar、依赖库与资源文件…');
+    try {
+      const r = await call(CMD.repairVersion, { version: selected });
+      if (r.code === 200) {
+        finishProgressHint(id, 'success', '文件校验完成');
+        await refreshVersions();
+      } else {
+        finishProgressHint(id, 'error', `校验失败：${r.msg}`);
+      }
+    } finally {
+      repairing = false;
+    }
+  }
+
+  async function openVersionFolder() {
+    if (!selected) return;
+    const r = await call(CMD.openVersionFolder, { version: selected, folder: 'mods' });
+    if (r.code !== 200) hint('error', r.msg);
+  }
+
+</script>
+
+<div class="pcl-split">
+  <aside class="pcl-sidebar launch-left" aria-label="登录与启动">
+    <div class="login-kinds" use:slideSelection>
+      <button class:chosen={loginKind === 'microsoft'} aria-pressed={loginKind === 'microsoft'}
+        disabled={busy} onclick={() => (loginKind = 'microsoft')}>
+        <NavIcon name="microsoft" size={16} />正版
+      </button>
+      <button class:chosen={loginKind === 'offline'} aria-pressed={loginKind === 'offline'}
+        disabled={busy} onclick={() => (loginKind = 'offline')}>
+        <NavIcon name="offline" size={14} />离线
+      </button>
+    </div>
+    <div class="login">
+      {#if busy}
+        <div class="launching" role="status">
+          <LoadingSpinner text="正在启动游戏" />
+          <span class="truncate">{selected}</span>
+        </div>
+      {:else if loginKind === 'microsoft' && !profile}
+        <MicrosoftLogin compact />
+      {:else}
+        <button class="avatar" onclick={() => goto('/skin')} aria-label="皮肤与披风" title="皮肤与披风">
+          <AccountAvatar account={profile ?? null} size={48} />
+        </button>
+        {#if loginKind === 'offline'}
+          <input class="input player" aria-label="游戏用户名" placeholder="游戏用户名" list="players"
+            bind:value={playerName} maxlength="16" spellcheck="false" autocomplete="off"
+            onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && selected) void launch(); }} />
+          <datalist id="players">
+            {#each offlineAccounts as user (user.id)}<option value={user.name}></option>{/each}
+          </datalist>
+        {:else}
+          <div class="player-name truncate">{profile?.name}</div>
+        {/if}
+      {/if}
+      {#if !busy}
+        <button class="btn btn-text manage-account" onclick={() => goto('/settings?tab=account')}>
+          <NavIcon name="account" size={13} />账号管理
+        </button>
+      {/if}
+    </div>
+    <div class="launch-actions">
+      {#if running}
+        <button class="btn btn-danger launch" onclick={() => (confirmStop = true)}>
+          终止游戏
+          <span class="truncate">{$gameState.version} · PID {$gameState.pid}</span>
+        </button>
+      {:else if selectedObj}
+        <button class="btn btn-primary launch" disabled={busy || repairing || installing || (loginKind === 'microsoft' && !profile)}
+          onclick={() => launch()} title={selected}>
+          {installing ? '安装中…' : busy ? '正在启动…' : '启动游戏'}
+          <span class="truncate">{selected}</span>
+        </button>
+      {:else}
+        <button class="btn btn-primary launch" onclick={() => goto('/download')}>
+          下载游戏
+          <span>{$versions.length ? '现有版本均已隐藏' : '尚未安装游戏版本'}</span>
+        </button>
+      {/if}
+      <div class="version-buttons">
+        <button class="btn btn-secondary" onclick={() => goto('/version-manage')}>
+          <span data-icon-slot="side3"></span>版本选择
+        </button>
+        {#if selectedObj}
+          <button class="btn btn-secondary" onclick={() => goto('/version-setup')}>
+            <span data-icon-slot="side4"></span>版本设置
+          </button>
+        {/if}
+      </div>
+    </div>
+  </aside>
+
+  <section class="pcl-pane" aria-label="主页">
+    <header class="library-head" use:foldLayout={false}>
+      <div>
+        <h1>{versionCount ? '我的版本' : '开始游戏'}</h1>
+        <p>{versionCount ? '单击选择版本，双击启动游戏' : '下载 Minecraft，或导入已有整合包。'}</p>
+      </div>
+      <button class="btn btn-secondary" onclick={() => goto('/download?tab=modpack')}>
+        <NavIcon name="modpack" size={16} />下载整合包
+      </button>
+      <button class="btn btn-secondary" onclick={() => importPack()}>
+        <NavIcon name="folder" size={15} />导入
+      </button>
+      <GameUpdateNotice />
+    </header>
+    {#if !versionCount && $versions.length}
+      <MyCard title="版本已隐藏"><button class="btn btn-secondary" onclick={() => goto('/version-manage')}>查看全部版本</button></MyCard>
+    {:else if !versionCount}
+      <MyCard title="安装第一个版本" padded={false}>
+        <div class="first-steps">
+          <button onclick={() => goto('/download')}><NavIcon name="download" />安装原版或加载器<span>Forge、NeoForge、Fabric、Quilt</span></button>
+          <button onclick={() => goto('/settings?tab=launch')}><NavIcon name="folder" />选择游戏目录<span>使用已有的 .minecraft 文件夹</span></button>
+        </div>
+      </MyCard>
+    {/if}
+    {#if running}
+      <MyCard title="游戏运行中">
+        {#snippet actions()}<button class="btn btn-text" onclick={() => goto('/logs')}>查看日志</button>{/snippet}
+        <div class="tip">{$gameState.version} · PID {$gameState.pid} · 启动于 {$gameState.started_at}</div>
+      </MyCard>
+    {/if}
+    {#if versionCount}
+      <VersionList
+        versions={visibleVersions}
+        selected={selected}
+        onSelect={(v) => selectVersion(v.name)}
+        onLaunch={selectAndLaunch}
+        onChangeIcon={(v) => (iconTarget = v)}
+      >
+        {#snippet actions(v)}
+          {#if v.name === selected}
+            <button class="btn-icon" title="检查完整性" aria-label="检查完整性" onclick={repair}
+              disabled={repairing || running || busy || installing}><NavIcon name="check" size={15} /></button>
+            <button class="btn-icon" title="打开 Mod 文件夹" aria-label="打开 Mod 文件夹"
+              onclick={openVersionFolder}><NavIcon name="folder" size={15} /></button>
+          {/if}
+        {/snippet}
+      </VersionList>
+    {/if}
+  </section>
+</div>
+
+<VersionIconPicker version={iconTarget} onClose={() => (iconTarget = null)} onChanged={refreshVersions} />
+
+<Modal open={confirmStop} title="终止游戏" width={420} onClose={() => (confirmStop = false)}>
+  <p class="tip">游戏尚未保存的进度可能丢失，确认强制终止进程吗？</p>
+  {#snippet footer()}
+    <button class="btn btn-secondary" onclick={() => (confirmStop = false)}>取消</button>
+    <button class="btn btn-danger" onclick={stopGame}>确认终止</button>
+  {/snippet}
+</Modal>
+
+<Modal open={!!support} title={support==='author'?'支持 PCL 原作者':'支持 Minecraft 正版'} onClose={()=>support=null}>
+  <p>你已经启动了 {launches} 次游戏。{support==='author'
+    ? 'XML 由 PCL 独立改编。你可以通过爱发电支持原作者龙腾猫跃，帮助 PCL 继续更新。'
+    : '如果你喜欢 Minecraft，可以前往官方商店购买正版，支持游戏开发。登录一次微软正版账号后将不再提示。'}</p>
+  {#snippet footer()}
+    <button class="btn btn-secondary" onclick={()=>support=null}>以后再说</button>
+    <button class="btn btn-primary" onclick={supportLink}>{support==='author'?'赞助龙腾猫跃':'前往官方商店'}</button>
+  {/snippet}
+</Modal>
+
+<style>
+  .launch-left { flex-basis: clamp(254px, 28vw, 316px); padding: 17px; }
+  .library-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); padding-inline: 3px; }
+  .library-head div { flex: 1; min-width: 12em; }
+  h1 { margin: 0; font-size: var(--fs-title); letter-spacing: var(--tracking-title); line-height: var(--lh-title); }
+  .library-head p { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-label); }
+  .first-steps { display: grid; padding: 0 8px 10px; }
+  .first-steps button { display: flex; align-items: center; gap: 12px; padding: 16px 10px; border-radius: var(--radius-sm); flex-wrap: wrap; }
+  .first-steps button:hover { background: var(--pcl-hover); }
+  .first-steps span { margin-left: auto; color: var(--muted); font-size: var(--fs-label); }
+  .login-kinds, .login-kinds button, .login, .version-buttons, .launching {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .login-kinds { border-radius: 99px; padding: 4px; gap: 0; background: var(--track-bg); }
+  .login-kinds button {
+    flex: 1;
+    border-radius: 14px;
+    min-height: max(34px, calc(var(--fs-body) * 1.75));
+    color: var(--primary-dim);
+    padding: 0 12px;
+  }
+  .login-kinds button:hover { background: var(--pcl-hover); }
+  .login-kinds button.chosen { color: var(--selected); font-weight: 650; }
+  .login {
+    position: relative;
+    flex: 1;
+    flex-direction: column;
+    min-height: 178px;
+    padding-bottom: 5px;
+    gap: 15px;
+  }
+  .avatar {
+    width: 64px; height: 64px; padding: 0;
+    display: grid;
+    place-items: center;
+    filter: drop-shadow(0 2px 5px color-mix(in srgb, var(--primary) 20%, transparent));
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .avatar:hover:not(:active) { transform: scale(1.045); }
+  }
+  .avatar :global(.acc-avatar) { border-radius: 0; overflow: visible; }
+  .avatar :global(.acc-avatar)::after { inset: -4px; }
+  .player { width: 100%; height: max(38px, calc(var(--fs-body) * 1.9)); text-align: center; }
+  .player-name { font-size: 17px; max-width: 100%; }
+  .manage-account { font-size: var(--fs-label); }
+  .launch-actions { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+  .launch-actions .launch { border-radius: var(--radius); }
+  .version-buttons { flex-wrap: wrap; }
+  .launch {
+    flex-direction: column;
+    width: 100%;
+    height: var(--launch-height);
+    gap: 2px;
+    font-size: var(--fs-heading);
+    line-height: var(--lh-heading);
+    --press-scale: .985;
+    min-width: 0;
+  }
+  .launch span {
+    font-size: var(--fs-caption);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    max-width: 225px;
+  }
+  /* The theme's primary icon normally participates in a horizontal button.
+     This two-line action needs its own slot so the version stays visible. */
+  :global(html[data-ui-icon-slots~='primary']) .launch.btn-primary {
+    position: relative;
+    padding-inline: 40px;
+  }
+  :global(html[data-ui-icon-slots~='primary']) .launch.btn-primary::before {
+    position: absolute;
+    left: var(--space-lg);
+    top: calc(50% - 8px);
+  }
+  :global(html[data-ui-icon-slots~='primary']) .launch.btn-primary span { max-width: 100%; }
+  .version-buttons { gap: 10px; }
+  .version-buttons button { flex: 1; min-height: 36px; min-width: calc(4em + 12px); padding-inline: var(--space-xs); }
+  .version-buttons span { display: none; }
+  :global(html[data-ui-enabled='true'][data-ui-icon-slots~='side3']) [data-icon-slot='side3'],
+  :global(html[data-ui-enabled='true'][data-ui-icon-slots~='side4']) [data-icon-slot='side4'] {
+    display: inline-block; width: 16px; height: 16px;
+  }
+  .tip { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); font-variant-numeric: tabular-nums; }
+  .launching { flex-direction: column; color: var(--primary); font-size: 20px; }
+  .launching span { max-width: 245px; font-size: 13px; }
+</style>

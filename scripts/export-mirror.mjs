@@ -1,0 +1,56 @@
+// Export only an already signed GitHub Release. No account, write token or private key required.
+import { createHash, createPublicKey, verify } from 'node:crypto';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repo = 'xiaoming137891/xml-launcher';
+const root = fileURLToPath(new URL('../', import.meta.url));
+const manifestName = 'XML-update.json';
+const exeName = 'XML.exe';
+const maxBytes = 256 * 1024 * 1024;
+
+function readAsset(path, limit) {
+  const info = statSync(path);
+  if (!info.isFile() || info.size > limit) throw new Error('附件大小或类型异常');
+  return readFileSync(path);
+}
+
+function validate(raw) {
+  const { manifest: m, signature } = JSON.parse(raw.toString('utf8'));
+  if (!m || m.repository !== repo || typeof m.version !== 'string' ||
+      !/^(0|[1-9]\d{0,19})\.(0|[1-9]\d{0,19})\.(0|[1-9]\d{0,19})$/.test(m.version) ||
+      typeof m.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(m.sha256) ||
+      !Number.isSafeInteger(m.size) || m.size < 1 || m.size > maxBytes ||
+      typeof m.notes !== 'string' || Buffer.byteLength(m.notes) > 16384 ||
+      typeof signature !== 'string') throw new Error('清单内容或仓库不匹配');
+  const x = Buffer.from(readFileSync(join(root, 'src-tauri/update-public.key'),'utf8').trim(),'base64');
+  const publicKey = createPublicKey({key:{kty:'OKP',crv:'Ed25519',x:x.toString('base64url')},format:'jwk'});
+  // Match the field order of Manifest::message() in commands/update/mod.rs.
+  const {repository,version,sha256,size,notes} = m;
+  const message = Buffer.from('XML:windows-x64:manifest:1\0' + JSON.stringify({repository,version,sha256,size,notes}));
+  if (!verify(null, message, publicKey, Buffer.from(signature,'base64'))) throw new Error('更新签名无效');
+  return m;
+}
+
+function main() {
+  const source = process.argv[2];
+  if (!source || process.argv.length > 3) throw new Error('用法为 npm run mirror:export -- <同一次正式发布的附件目录>');
+  const raw = readAsset(join(source, manifestName), 96 * 1024);
+  const m = validate(raw);
+  const exe = readAsset(join(source, exeName), m.size);
+  if (exe.length !== m.size || createHash('sha256').update(exe).digest('hex') !== m.sha256) {
+    throw new Error('XML.exe 与已签名的清单不匹配');
+  }
+  // Never mix files from previous exports or overwrite a release in place.
+  const out = resolve(root, '发布包', 'mirror-v' + m.version);
+  mkdirSync(join(root, '发布包'), {recursive:true});
+  mkdirSync(out);
+  const folder = join(out, 'v' + m.version);
+  mkdirSync(folder);
+  writeFileSync(join(folder, exeName), exe, {flag:'wx'});
+  writeFileSync(join(out, manifestName), raw, {flag:'wx'});
+  console.log('已在本地生成镜像目录 ' + out + '，未上传任何文件。');
+}
+try { main(); }
+catch (error) { console.error(error.message); process.exitCode = 1; }

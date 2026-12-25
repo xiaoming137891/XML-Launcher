@@ -1,0 +1,84 @@
+# XML 更新与发布指南
+
+XML 由龙腾猫跃的 Plain Craft Launcher（PCL）改编，是第三方独立制作的非官方版本。[XML 更新仓库](https://github.com/xiaoming137891/XML-Launcher) 与 [PCL 原版仓库](https://github.com/Meloong-Git/PCL) 分别维护。「查看原版更新」只在浏览器中打开原版仓库。
+
+## 安装和升级
+
+1. 首次安装时，完整解压 `XML.zip` 到可写目录，运行 `XML\XML.exe`。所有人使用同一个程序。
+2. 从旧版迁移时，先关闭程序并备份 `.minecraft` 和 `PCLLauncherData`。用新程序和所需的 `aria2` 文件替换旧文件，保留原数据目录。启动器优先读取 `PCLLauncherData/updater.json`，缺少时可沿用原来的 `publisher.json`。保存后统一写入 `updater.json`。
+3. 打开「设置 → 更新」，默认仓库是 `xiaoming137891/xml-launcher`。启用自动检查后，启动器会在后台检查新版本。首次正式发布前，会显示「仓库已连接，暂无正式版本」。
+4. 发现新版后查看说明，点击「下载更新」。程序会验证清单签名、仓库、版本、大小和 SHA-256。退出游戏后点「安装并重启」，再确认安装。更新只替换启动器，保留游戏、设置与 aria2。
+5. 重启后在「设置 → 关于」核对版本。Windows 更新助手会保留旧版备份。新版启动失败时会尝试恢复并重启旧版。
+
+## 下载慢时如何设置
+
+默认直接从 GitHub Releases 下载。直连请求失败时，启动器还会通过 GitHub API 查找对应附件。无需登录 GitHub，P2P 开关不影响升级。
+
+如发布者已提供独立镜像，在「设置 → 更新 → 更新镜像」填写公网 HTTPS 根地址，点击「保存并检查更新」。例如 `https://mirror.example.com/xml` 仅说明地址格式。不要填写令牌、查询参数、单个文件地址、仓库网页或通用代理链接。清空即可恢复默认。
+
+启动器会并行核对镜像与 GitHub 的签名清单，优先从镜像下载程序。镜像连接、传输或完整性校验失败时，会重新从 GitHub 获取文件。镜像只接收读取公开文件的请求，不能代替 GitHub 发布和本地签名。请使用直接返回文件的地址，镜像不跟随重定向。
+
+## 构建与打包
+
+在项目根目录使用 PowerShell 7。首次构建需要 Node.js、npm、Rust、Windows C++ 构建工具及 WebView2。
+
+| 操作 | 命令 |
+| --- | --- |
+| 检查版本一致性 | `npm run version:check` |
+| 重新构建当前版本 | `npm run build:xml` |
+| 下一个补丁版本，例如从 0.5.0 变为 0.5.1 | `npm run build:next` |
+| 需要增加次版本时 | `node scripts/version.mjs minor`，然后运行 `npm run build:xml` |
+
+版本脚本以 `package.json` 为准，同步 npm 与 Cargo 的清单和锁文件、Tauri 配置、窗口标题和前端版本。版本在构建开始前递增，如果构建中断，请用 `npm run build:xml` 重试。上述命令只生成本地文件。发布者需按本次改动编写更新说明。
+
+构建完成后可按下列步骤生成新的 ZIP。目标文件已存在时脚本会停止，防止覆盖旧包。
+
+```powershell
+$version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+.\scripts\package-xml.ps1 -Executable .\src-tauri\target\release\mc-launcher.exe -Destination ".\发布包\XML-$version.zip"
+```
+
+ZIP 包含 `XML.exe`、必要的 aria2 文件、使用说明、PCL 许可和单独生成的 `PCLLauncherData/updater.json`。只打包公开仓库地址和自动检查选项。不要直接压缩日常使用过的启动器目录。
+
+## 发布前准备
+
+- 请先核对目标仓库、源码范围和远端发布权限。绿色包仅包含打包脚本列出的公开文件。
+- 对照 [PCL 使用指南](../static/pcl/LICENCE.txt) 核对命名、原作者署名与赞助入口、源码公开、正版与赞助劝导等要求。XML 是第三方改编版，名称未使用重度使用指南要求的 PCL 前缀，可选外观也允许调整主色。
+- 本机发布签名私钥位于 `%LOCALAPPDATA%\XML-Launcher\keys\update.pk8`。请加密离线备份，禁止上传、提交或随程序分发。`src-tauri/update-public.key` 是内置的验签公钥。更换电脑后恢复原私钥，不能覆盖已有公钥，否则旧客户端无法验证后续更新。
+- 发布工具根据本机签名文件是否存在显示，发布时还会核对密钥和目标仓库的 GitHub 写入权限。查看版本、安装更新和启动游戏都无需签名私钥或 GitHub 账号。
+
+## 发布正式版
+
+1. 打开「设置 → 更新」，核对仓库地址并展开「发布启动器更新」。选择刚构建的 Windows x64 EXE。启动器自动读取该程序的版本号。已发布过的签名副本和 ZIP 不能用于再次发布。
+2. 填写更新说明，按界面提示使用仅对目标仓库有 Contents 读写权限的 GitHub 令牌。可使用本次输入或本地环境中的 `GH_TOKEN`、`GITHUB_TOKEN`。GitHub CLI 可通过以下命令行流程单独发布。
+3. 点击「预览并发布」，核对版本、文件、仓库和公开说明。点击「确认发布」才会向 GitHub 提交。版本须高于已发布的所有正式版本，EXE 最大 256 MiB，说明最多 16 KiB。
+4. 程序在副本中写入带签名的仓库信息，生成清单，创建 GitHub 草稿并核对 `XML.exe` 和 `XML-update.json` 两个附件，再公开为正式版。原始构建文件保持不变。发布中断时先在 GitHub 检查同版本草稿及附件，确认状态后处理。
+5. 在旧版本上验证检查、下载、安装和重启。重启失败时查看程序旁的 `XML.exe.update-*.log` 和对应的 `.bak`。
+
+## 用 GitHub CLI 发布
+
+维护者也可以在本机先签名，再使用已登录的 GitHub CLI 上传附件。先构建待发布版本，准备 UTF-8 格式的 `notes.txt`。以下命令要求 `signed` 目录尚不存在，签名工具会核对程序版本、内置公钥与仓库，并保留原始编译文件。
+
+```powershell
+cargo run --manifest-path src-tauri/Cargo.toml --locked --example sign-release --features release-tools -- .\src-tauri\target\release\mc-launcher.exe .\notes.txt .\signed
+.\scripts\package-xml.ps1 -Executable .\signed\XML.exe -Destination .\signed\XML.zip
+```
+
+把对应版本的源码提交到发布仓库。用 `gh release create` 创建草稿，标签应为 `v` 加程序版本号，指向同一份源码提交。上传 `signed` 中的 `XML.exe`、`XML-update.json` 和 `XML.zip`。核对哈希和版本后再发布为正式版。启动器只读取前两个附件，绿色包供首次安装使用。
+
+## 导出静态镜像
+
+首次正式发布后，将同一次 GitHub Release 中的 `XML-update.json` 和 `XML.exe` 下载到一个目录。使用发布后的签名副本，原始构建文件不匹配清单。执行以下命令，替换示例目录。
+
+```powershell
+npm run mirror:export -- "D:\XML-release-assets"
+```
+
+脚本只读取公钥，校验签名、仓库、版本、长度和 SHA-256。它在 `发布包\mirror-v版本号` 下生成两个文件，不会上传或覆盖已有目录。以 0.5.1 为例，映射关系如下。
+
+| 本地相对路径 | 镜像相对地址 |
+| --- | --- |
+| `v0.5.1\XML.exe` | `/v0.5.1/XML.exe` |
+| `XML-update.json` | `/XML-update.json` |
+
+将这两个文件部署到自有的 HTTPS 静态站点或对象存储。先上传版本目录下的程序，确认可读后再更新根目录清单。清单宜使用短缓存，旧版本目录可以保留。在启动器中填入站点根地址。只同步这两个公开附件，无需复制整个代码仓库。
