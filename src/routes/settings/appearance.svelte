@@ -3,6 +3,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { arrowFocus } from '$lib/motion';
   import MyCard from '$lib/components/MyCard.svelte';
+  import HomeSettings from './HomeSettings.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import { hint } from '$lib/stores/app';
 
@@ -636,6 +637,7 @@
       {/if}
     </MyCard>
 
+    <HomeSettings />
     <MyCard title="外观系列" subtitle="磨砂玻璃与纯色面板是两套相互独立的方案">
       <div class="seg category-seg" use:slideSelection use:arrowFocus={'horizontal'}>
         <button class:active={activeCategory === 'glass'} aria-pressed={activeCategory === 'glass'} onclick={() => selectCategory('glass')}>
@@ -1135,10 +1137,10 @@
     <div class="actions">
       <button class="btn btn-primary" onclick={saveNow} disabled={saving}>{saving ? '保存中…' : '保存外观设置'}</button>
       <button class="btn btn-secondary" onclick={restoreOriginal}>恢复原版 UI</button>
-      <button class="btn btn-text" onclick={() => (confirmReset = true)}>恢复全部默认</button>
+      <button class="btn btn-text" onclick={() => (confirmReset = true)}>重置外观</button>
     </div>
   </div>
-  <Modal open={confirmReset} title="恢复全部默认设置？" onClose={() => (confirmReset = false)}>
+  <Modal open={confirmReset} title="恢复默认外观？" onClose={() => (confirmReset = false)}>
     自定义背景、图标、模板和画板内容都会被清除，此操作无法撤销。
     {#snippet footer()}
       <button class="btn btn-secondary" onclick={() => (confirmReset = false)}>取消</button>

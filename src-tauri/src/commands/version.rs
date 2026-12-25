@@ -56,13 +56,13 @@ pub fn is_installing(version: &str) -> bool {
     true
 }
 
-struct InstallMarker {
+pub(super) struct InstallMarker {
     version: String,
     path: PathBuf,
 }
 
 impl InstallMarker {
-    fn create(version: &str) -> AppResult<Self> {
+    pub(super) fn create(version: &str) -> AppResult<Self> {
         {
             let mut set = installing_set()
                 .lock()
@@ -613,20 +613,10 @@ pub fn local_versions() -> AppResult<Vec<LocalVersion>> {
         }
         let lv = loader_version_of(&name, &vjson, &loader);
         let game_version = base_game_version(&name).unwrap_or_else(|_| id.clone());
-        // 加载器版本没有自己的客户端 jar，真正需要的是父版本 jar
-        let jar_name = vjson
-            .get("jar")
-            .and_then(|x| x.as_str())
-            .unwrap_or(&game_version)
-            .to_string();
-        let parent_jar = util::version_dir(&game_version).join(format!("{}.jar", jar_name));
-        let own_jar = vdir.join(format!("{}.jar", name));
-        let has_jar = parent_jar.exists() || own_jar.exists();
-        let size = if own_jar.exists() {
-            util::file_size(&own_jar)
-        } else {
-            util::file_size(&parent_jar)
-        };
+        // 改名后游戏版本号和实际目录名可以不同。按启动时的规则定位客户端。
+        let (jar_name, jar_path) = client_jar_path(&name, &vjson);
+        let has_jar = jar_path.is_file();
+        let size = util::file_size(&jar_path);
         let mods_dir = vdir.join("mods");
         let mods = fs::read_dir(&mods_dir)
             .map(|rd| {
@@ -1379,6 +1369,24 @@ fn dependent_versions(name: &str) -> Vec<String> {
     out
 }
 
+// 原版清单通常只有 id。第一次改名时保留它，后续改名只改变实例名。
+// 子版本继续沿 inheritsFrom 获取原版号，不能把加载器实例名当成原版号。
+fn rename_metadata(meta: &mut Value, old: &str, new: &str) {
+    let Some(obj) = meta.as_object_mut() else { return };
+    let has_value = |key: &str| {
+        obj.get(key).and_then(Value::as_str).is_some_and(|s| !s.is_empty())
+    };
+    if !has_value("inheritsFrom") && !has_value("clientVersion") {
+        let original = obj.get("id").and_then(Value::as_str)
+            .filter(|s| !s.is_empty()).unwrap_or(old).to_owned();
+        obj.insert("clientVersion".into(), Value::String(original));
+    }
+    obj.insert("id".into(), Value::String(new.into()));
+    if obj.get("jar").and_then(Value::as_str) == Some(old) {
+        obj.insert("jar".into(), Value::String(new.into()));
+    }
+}
+
 /// 重命名父版本后，把其他版本 JSON 中的继承/jar 引用同步到新名字。
 fn point_dependents_to(old_name: &str, new_name: &str) {
     let root = util::game_dir().join("versions");
@@ -1494,14 +1502,7 @@ pub fn rename_version(old_name: String, new_name: String) -> ApiResp<String> {
             fs::rename(&old_json, &new_json)?;
         }
         if let Some(mut v) = util::read_json(&new_json) {
-            if let Some(obj) = v.as_object_mut() {
-                obj.insert("id".to_string(), Value::String(new_name.clone()));
-                // 独立整合包版本依赖同名 jar；Fabric/Forge 等通常指向原版 jar，
-                // 只有确实指向旧版本名时才同步修改。
-                if obj.get("jar").and_then(|x| x.as_str()) == Some(old_name.as_str()) {
-                    obj.insert("jar".to_string(), Value::String(new_name.clone()));
-                }
-            }
+            rename_metadata(&mut v, &old_name, &new_name);
             util::write_json(&new_json, &v)?;
         }
         let old_jar = new_dir.join(format!("{}.jar", old_name));
@@ -1521,6 +1522,42 @@ pub fn rename_version(old_name: String, new_name: String) -> ApiResp<String> {
         Ok(new_name)
     })();
     to_resp(r)
+}
+
+#[test]
+fn renaming_standalone_instances_preserves_the_game_version() {
+    let mut vanilla = json!({"id": "1.20.1"});
+    rename_metadata(&mut vanilla, "1.20.1", "生存");
+    rename_metadata(&mut vanilla, "生存", "生存二周目");
+    assert_eq!(vanilla, json!({"id": "生存二周目", "clientVersion": "1.20.1"}));
+
+    let mut pack = json!({"id": "Pack", "jar": "Pack", "clientVersion": "1.21.1"});
+    rename_metadata(&mut pack, "Pack", "副本");
+    assert_eq!(pack, json!({"id": "副本", "jar": "副本", "clientVersion": "1.21.1"}));
+}
+
+#[tokio::test]
+async fn renaming_parent_and_child_keeps_inheritance_and_jar_references() {
+    let root = std::env::temp_dir().join(format!("xml-rename-{}", uuid::Uuid::new_v4()));
+    fs::create_dir(&root).unwrap();
+    util::STAGED_GAME.scope(root.clone(), async {
+        let mut parent = json!({"id": "1.20.1"});
+        let mut child = json!({"id": "Fabric", "inheritsFrom": "1.20.1", "jar": "1.20.1"});
+        rename_metadata(&mut child, "Fabric", "模组");
+        assert!(child.get("clientVersion").is_none());
+        let child_file = util::version_dir("模组").join("模组.json");
+        util::write_json(&child_file, &child).unwrap();
+        rename_metadata(&mut parent, "1.20.1", "原版");
+        let parent_dir = util::version_dir("原版");
+        util::write_json(&parent_dir.join("原版.json"), &parent).unwrap();
+        point_dependents_to("1.20.1", "原版");
+        let updated = util::read_json(&child_file).unwrap();
+        assert_eq!(updated["inheritsFrom"], "原版");
+        assert_eq!(updated["jar"], "原版");
+        assert_eq!(base_game_version("模组").unwrap(), "1.20.1");
+        assert_eq!(client_jar_path("模组", &updated).1, parent_dir.join("原版.jar"));
+    }).await;
+    fs::remove_dir_all(root).unwrap();
 }
 
 // ---------------- 加载器 ----------------

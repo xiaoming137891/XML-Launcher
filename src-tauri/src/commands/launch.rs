@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter,Manager};
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_TIMEOUT};
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
@@ -25,6 +25,10 @@ const INFINITE_WAIT: u32 = 0xFFFF_FFFF;
 const LAUNCHER_NAME: &str = "XML";
 
 mod preferences;
+mod window_title;
+pub(crate) mod preparation;
+use preparation::{Phase, Session};
+pub(crate) use preparation::{is_cancelled, track_batch, track_files};
 
 fn estimate_memory(version: &str) -> Option<preferences::MemoryEstimate> {
     let available = preferences::available_mb()?;
@@ -54,8 +58,6 @@ static PROCESS_HANDLE: Mutex<Option<usize>> = Mutex::new(None);
 static STOPPING: AtomicBool = AtomicBool::new(false);
 /// 每次启动/强制终止都递增；旧进程的监听线程不能覆盖新一代进程的状态。
 static RUN_GENERATION: AtomicU64 = AtomicU64::new(0);
-/// 启动流程进行中（校验文件可能需要几十秒），防止重复点击同时拉起多个进程
-static LAUNCHING: AtomicBool = AtomicBool::new(false);
 
 fn state_snapshot() -> GameState {
     GAME_STATE
@@ -84,7 +86,17 @@ pub fn running_version() -> String {
 
 /// 是否正在启动/校验游戏文件。此阶段禁止删除或重命名版本。
 pub fn is_launching() -> bool {
-    LAUNCHING.load(Ordering::SeqCst)
+    preparation::is_active()
+}
+
+#[tauri::command]
+pub fn get_launch_progress() -> ApiResp<preparation::Progress> {
+    preparation::snapshot().map_or_else(ApiResp::empty, ApiResp::ok)
+}
+
+#[tauri::command]
+pub fn cancel_launch(id: String) -> ApiResp<()> {
+    to_resp(preparation::cancel(&id))
 }
 
 fn set_state(s: GameState) {
@@ -191,9 +203,15 @@ pub struct LaunchPlan {
     pub main_class: String,
     pub java_path: String,
     pub classpath: String,
+    window_title: Option<Vec<u16>>,
 }
 
-pub fn build_plan(merged: &Value, version: &str, settings: &crate::models::Settings) -> AppResult<LaunchPlan> {
+fn build_plan(
+    merged: &Value,
+    version: &str,
+    settings: &crate::models::Settings,
+    profile: &super::profile::Profile,
+) -> AppResult<LaunchPlan> {
     let mc_dir = util::game_dir();
     let version_dir = util::version_dir(version);
     util::ensure_dir(&version_dir)?;
@@ -366,7 +384,7 @@ pub fn build_plan(merged: &Value, version: &str, settings: &crate::models::Setti
     }
     let supports_quick_play = merged.pointer("/arguments/game").and_then(Value::as_array)
         .is_some_and(|args| args.iter().any(|arg|arg.to_string().contains("--quickPlayMultiplayer")));
-    super::profile::read(version).extra_args(&mut game, supports_quick_play);
+    profile.extra_args(&mut game, supports_quick_play);
     game.extend(split_options(&settings.game_args)?);
     args.extend(game);
 
@@ -381,7 +399,14 @@ pub fn build_plan(merged: &Value, version: &str, settings: &crate::models::Setti
         return Err(AppError::inner(format!("Java 路径无效：{}", java_path)));
     }
 
+    let window_title = if profile.window_title.trim().is_empty() {
+        None
+    } else {
+        let base = version::base_game_version(version).unwrap_or_else(|_| version.to_owned());
+        Some(window_title::render(&profile.window_title, version, &base, &player)?)
+    };
     Ok(LaunchPlan {
+        window_title,
         args,
         working_dir: game_dir,
         main_class,
@@ -540,45 +565,36 @@ fn latest_crash_report(version: &str) -> Option<String> {
 
 #[tauri::command]
 pub async fn launch_game(app: AppHandle, version: String) -> ApiResp<GameState> {
-    let cur = state_snapshot();
-    if cur.running {
-        return ApiResp::err(400, "游戏已在运行中");
-    }
-    if LAUNCHING.swap(true, Ordering::SeqCst) {
-        return ApiResp::err(400, "正在启动游戏，请稍候");
-    }
-    if version::is_installing(&version) {
-        LAUNCHING.store(false, Ordering::SeqCst);
-        return ApiResp::err(400, "该版本正在下载/安装中，请等待安装完成后再启动");
-    }
-
+    let session = match Session::begin(app.clone(), &version) {
+        Ok(session) => session,
+        Err(e) => return ApiResp::err(e.code, e.msg),
+    };
     let app2 = app.clone();
-    let r = async move {
+    let r = session.run(async {
+        if state_snapshot().running {
+            return Err(AppError::param("游戏已在运行中"));
+        }
+        version::check_name(&version)?;
         let profile = super::profile::read(&version);
         let kind=util::current_account().map(|a|a.kind).unwrap_or_else(||"offline".into());
         if !profile.login_mode.is_empty() && profile.login_mode!=kind {
             return Err(AppError::param(if profile.login_mode=="microsoft" {"此版本仅允许正版登录，请先选择微软账号"}else{"此版本设置为离线登录，请先切换账号"}));
         }
-        // 安装可能刚好在这时开始，兜底再检查一次
         if version::is_installing(&version) {
             return Err(crate::error::AppError::param(
                 "该版本正在下载/安装中，请等待安装完成后再启动",
             ));
         }
         // 启动前完整性校验（缺失文件自动补齐）
-        let merged = match version::ensure_runtime_files(&app2, &version).await {
-            Ok(v) => v,
-            Err(e) => {
-                LAUNCHING.store(false, Ordering::SeqCst);
-                return Err(e);
-            }
-        };
+        session.advance(Phase::Files)?;
+        let merged = version::ensure_runtime_files(&app2, &version).await?;
         let merged = if merged.get("mainClass").is_none() {
             version::resolve_version_json(&version)?
         } else {
             merged
         };
         // 按当前版本 JSON 的 javaVersion 自动选择 Java；缺失时自动下载
+        session.advance(Phase::Java)?;
         let mut settings = util::load_settings();
         profile.apply(&mut settings)?;
         let runtime = if profile.java_path.is_empty() {
@@ -592,6 +608,7 @@ pub async fn launch_game(app: AppHandle, version: String) -> ApiResp<GameState> 
             }
             java
         };
+        session.advance(Phase::Options)?;
         let memory = if settings.auto_memory && profile.memory_mb.is_none() {
             estimate_memory(&version)
         } else {
@@ -606,7 +623,15 @@ pub async fn launch_game(app: AppHandle, version: String) -> ApiResp<GameState> 
         };
         preferences::resolve(&mut settings, &profile, &runtime, memory, size);
         settings.java_path = runtime.path;
-        let plan = build_plan(&merged, &version, &settings)?;
+        let plan = build_plan(&merged, &version, &settings, &profile)?;
+        // Only commit first-run preferences once cancellation can no longer win.
+        session.advance(Phase::Starting)?;
+        if settings.first_launch_chinese {
+            let base = version::base_game_version(&version).unwrap_or_else(|_| version.clone());
+            if let Err(e) = preferences::first_language(&plan.working_dir, &base, &merged) {
+                util::append_log("WARN", &format!("无法设置首次启动语言：{e}"));
+            }
+        }
         STOPPING.store(false, Ordering::SeqCst);
 
         util::append_log(
@@ -646,9 +671,18 @@ pub async fn launch_game(app: AppHandle, version: String) -> ApiResp<GameState> 
         let app3 = app2.clone();
         let hval = handle as usize;
         let version_for_wait = version.clone();
+        let title = plan.window_title;
         std::thread::spawn(move || {
             unsafe {
-                WaitForSingleObject(hval as HANDLE, INFINITE_WAIT);
+                // Keep the original process handle alive while the game can refresh its caption.
+                // With the default title there is no periodic wake-up or window enumeration.
+                if let Some(title) = title {
+                    while WaitForSingleObject(hval as HANDLE, 1000) == WAIT_TIMEOUT {
+                        window_title::apply(pid, &title);
+                    }
+                } else {
+                    WaitForSingleObject(hval as HANDLE, INFINITE_WAIT);
+                }
                 let mut code: u32 = 0;
                 let known_exit = GetExitCodeProcess(hval as HANDLE, &mut code) != 0;
                 CloseHandle(hval as HANDLE);
@@ -712,10 +746,7 @@ pub async fn launch_game(app: AppHandle, version: String) -> ApiResp<GameState> 
         });
 
         Ok::<GameState, AppError>(st)
-    }
-    .await;
-    // 无论成功失败都释放启动锁
-    LAUNCHING.store(false, Ordering::SeqCst);
+    }).await;
 
     to_resp(r)
 }

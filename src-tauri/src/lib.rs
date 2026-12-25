@@ -33,6 +33,7 @@ pub fn run() {
         version::fetch_loader_versions,
         version::install_loader,
         version::install_fabric_api,
+        library::optifabric::install_optifabric,
         // Modrinth
         download::resource_categories,
         download::search_modrinth,
@@ -70,6 +71,8 @@ pub fn run() {
         ui::load_ui_theme,
         ui::save_ui_theme,
         ui::reset_ui_theme,
+        ui::load_home,
+        ui::save_home,
         // P2P 联机 / 文件传输
         p2p::get_p2p_info,
         p2p::list_virtual_adapters,
@@ -94,12 +97,15 @@ pub fn run() {
         update::publish_update,
         // 整合包
         modpack::inspect_modpack,
+        modpack::migrate_loader,
         modpack::install_modpack,
         modpack::install_local_modpack,
         modpack::download_modpack,
         modpack::export_modpack,
         // 启动
         launch::launch_game,
+        launch::cancel_launch,
+        launch::get_launch_progress,
         launch::stop_game,
         launch::get_game_state,
         // 账号

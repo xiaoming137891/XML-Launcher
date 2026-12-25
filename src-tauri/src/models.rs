@@ -36,6 +36,12 @@ pub struct Settings {
     pub gc_preset: String,
     /// auto | official | mirror
     pub download_source: String,
+    /// 游戏文件的合计下载速度，KiB/s，0 表示不限速。
+    pub download_limit_kib: u32,
+    /// 一批同时下载的文件数，0 表示按资源种类自动选择。
+    pub download_concurrency: u32,
+    /// 仅对没有 options.txt 的新游戏指定语言。
+    pub first_launch_chinese: bool,
     /// 游戏目录（.minecraft），空表示默认
     pub game_dir: String,
     pub selected_account: String,
@@ -51,6 +57,7 @@ pub struct Settings {
     pub process_priority: String,
     pub game_args: String,
     pub recent_game_dirs: Vec<String>,
+    pub named_game_dirs: std::collections::BTreeMap<String, String>,
     /// P2P 使用的虚拟网卡标识（网卡名或 IP，空表示自动）
     pub p2p_adapter: String,
     /// P2P 节点开关，控制联机与文件传输。启动器更新独立于此设置。
@@ -71,6 +78,9 @@ impl Default for Settings {
             auto_memory: false,
             gc_preset: "custom".into(),
             download_source: "auto".to_string(),
+            download_limit_kib: 0,
+            download_concurrency: 0,
+            first_launch_chinese: false,
             game_dir: String::new(),
             selected_account: String::new(),
             selected_version: String::new(),
@@ -84,6 +94,7 @@ impl Default for Settings {
             process_priority: "normal".into(),
             game_args: String::new(),
             recent_game_dirs: vec![],
+            named_game_dirs: Default::default(),
             p2p_adapter: String::new(),
             p2p_enabled: true,
             aria2_enabled: true,

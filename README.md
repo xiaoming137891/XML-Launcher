@@ -4,7 +4,9 @@ XML 是一款面向 Windows x64 的 Minecraft Java 版绿色启动器。**本启
 
 [赞助原作者龙腾猫跃](https://meloong.com/afd/a/LTCat) · [查看原版 PCL](https://github.com/Meloong-Git/PCL) · [PCL 许可与使用指南](static/pcl/LICENCE.txt)
 
-## XML 0.6.0
+## XML 0.6.1
+
+现在可以导入只有一个实例的客户端 ZIP、为已有版本创建使用其他加载器的副本，在游戏启动前查看准备进度并取消。下载限速、最大并发文件数、常用目录和首次启动简体中文位于「设置 → 启动」。主页公告、标题栏和侧栏入口可在「设置 → 个性化」单独保存。游戏窗口标题可在「版本设置 → 概览 → 启动选项与描述」预览和修改。
 
 [常用功能对照](docs/PCL-COVERAGE.md) · [界面评审与交互方案](docs/DESIGN-060.md) · [更新记录](docs/CHANGELOG.md)
 
@@ -25,7 +27,7 @@ XML 是一款面向 Windows x64 的 Minecraft Java 版绿色启动器。**本启
 
 ## 常用功能
 
-- **版本与资源**　管理本地版本和自定义图标，从 Modrinth、CurseForge 查找 Mod、整合包、资源包和光影。支持 Forge、NeoForge、Fabric 和 Quilt。
+- **版本与资源**　管理本地版本和自定义图标，从 Modrinth、CurseForge 查找 Mod、整合包、资源包和光影。支持 Forge、NeoForge、Fabric 和 Quilt。选择 Fabric 时可以同时安装 OptiFabric，OptiFine 本体请从官网获取。
 - **联机与文件互传**　可通过局域网直连。双方使用 XML 并开启 P2P 后，也能通过私人邀请码连接开放的世界，或使用分享码传文件。接收的文件不会自动运行。
 - **整合包**　可选安装内容、延后下载游戏资源、避免同名覆盖。支持导出为 .mrpack，分享前请核对配置、存档与各项资源的分发许可。只安装来自可信作者的包和 Mod。
 - **下载任务**　右下角查看速度、暂停、继续和取消支持控制的下载批次。遇到限流或超时时会尝试重新获取文件清单。

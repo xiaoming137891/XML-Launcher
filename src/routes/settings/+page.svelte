@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { arrowFocus, navigatePane } from '$lib/motion';
+  import { home } from '$lib/stores/home';
   import NavIcon from '$lib/components/NavIcon.svelte';
   import AccountSettings from './account.svelte';
   import JavaSettings from './java.svelte';
@@ -20,6 +21,8 @@
     { id: 'about', label: '关于', icon: 'about', slot: 'tab6', panel: AboutPanel }
   ];
   const selected = $derived(tabs.find((t) => t.id === page.url.searchParams.get('tab')) ?? tabs[0]);
+  const visibleTabs = $derived(tabs.filter(tab =>
+    tab === selected || !$home.hidden.includes('/settings?tab=' + tab.id)));
   let pane = $state<HTMLElement>();
 
   // 保留可中断的内容容器，切换分类时从顶部开始。
@@ -30,7 +33,7 @@
 
 <div class="pcl-split">
   <nav class="pcl-sidebar" use:slideSelection={'y'} aria-label="设置分类" use:arrowFocus={'vertical'}>
-    {#each tabs as tab (tab.id)}
+    {#each visibleTabs as tab (tab.id)}
       <button class="pcl-nav-item" class:active={selected === tab}
         aria-current={selected === tab ? 'page' : undefined}
         onclick={() => goto('/settings?tab=' + tab.id, { replaceState: true, keepFocus: true })}>

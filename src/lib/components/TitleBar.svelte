@@ -5,6 +5,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { APP_ATTRIBUTION, APP_NAME, APP_VERSION } from '$lib/version';
   import { MAIN_ITEMS, back, go, isMorePage } from '$lib/stores/nav';
+  import { home } from '$lib/stores/home';
   import { arrowFocus } from '$lib/motion';
   import NavIcon from './NavIcon.svelte';
 
@@ -14,6 +15,7 @@
   const path = $derived(page.url.pathname);
   const innerTitle = $derived(path === '/version-manage' ? '版本选择' : path === '/version-setup' ? '版本设置' : '');
   const active = $derived(isMorePage(path) ? '/logs' : path);
+  const visible = $derived(MAIN_ITEMS.filter(item => item.href === active || !$home.hidden.includes(item.href)));
 
   onMount(() => {
     let disposed = false;
@@ -51,7 +53,7 @@
     </div>
     {#if navigation}
       <nav use:slideSelection aria-label="主导航" use:arrowFocus={'horizontal'}>
-        {#each MAIN_ITEMS as item (item.href)}
+        {#each visible as item (item.href)}
           <button class="tab" class:active={active === item.href}
             aria-current={active === item.href ? 'page' : undefined}
             onclick={() => { if (active !== item.href) void go(item.href); }}>

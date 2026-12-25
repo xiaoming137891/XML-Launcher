@@ -18,6 +18,18 @@ pub fn get_settings() -> ApiResp<Settings> {
 #[tauri::command]
 pub fn save_settings(settings: Settings) -> ApiResp<Settings> {
     let mut s = settings;
+    if s.named_game_dirs.iter().any(|(path, name)| {
+        !std::path::Path::new(path).is_absolute() || name.trim().is_empty()
+            || name.chars().count() > 48 || name.chars().any(char::is_control)
+    }) {
+        return ApiResp::err(400, "请选择完整的游戏目录，并为它填写 1 到 48 字的名称");
+    }
+    if s.download_concurrency > 64 {
+        return ApiResp::err(400, "最大并发文件数应为 0 至 64 的整数");
+    }
+    if s.download_limit_kib > 1_048_576 {
+        return ApiResp::err(400, "下载限速应为 0 至 1048576 KiB/s 的整数");
+    }
     let old=util::load_settings();
     if old.game_dir!=s.game_dir {
         if super::launch::is_launching() || !super::launch::running_version().is_empty() || super::version::INSTALL_LOCK.try_lock().is_err() {

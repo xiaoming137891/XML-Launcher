@@ -16,7 +16,9 @@ export const CMD = {
   setVersionIcon: 'set_version_icon',
   fetchLoaderVersions: 'fetch_loader_versions',
   installLoader: 'install_loader',
+  migrateLoader: 'migrate_loader',
   installFabricApi: 'install_fabric_api',
+  installOptiFabric: 'install_optifabric',
   // Modrinth
   resourceCategories: 'resource_categories',
   searchModrinth: 'search_modrinth',
@@ -79,6 +81,10 @@ export const CMD = {
   exportModpack: 'export_modpack',
   // 启动
   launchGame: 'launch_game',
+  cancelLaunch: 'cancel_launch',
+  getLaunchProgress: 'get_launch_progress',
+  loadHome: 'load_home',
+  saveHome: 'save_home',
   stopGame: 'stop_game',
   getGameState: 'get_game_state',
   // 账号
@@ -154,7 +160,9 @@ const DOWNLOAD_COMMANDS = new Set<string>([
   'install_version',
   'repair_version',
   'install_loader',
+  'migrate_loader',
   'install_fabric_api',
+  'install_optifabric',
   'install_mod',
   'update_mod',
   'install_modpack',

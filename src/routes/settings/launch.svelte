@@ -35,15 +35,26 @@
   const versionProfile = $derived($versions.find((v) => v.name === versionName)?.profile);
   const displayMemory = $derived(autoMemory && preview ? preview.memory_mb : memory);
   let gameArgs = $state('');
+  let firstLaunchChinese = $state(false);
   let priority = $state('normal');
   let visibility = $state('stay');
   let gameDir = $state('');
+  let defaultDir = $state('');
+  let bookmarks = $state<Record<string, string>>({});
+  let label = $state('');
+  const folderPath = $derived(gameDir.trim() || ($settings?.game_dir ? '' : defaultDir));
+  const savedPath = $derived(Object.keys(bookmarks).find(path => path.toLowerCase() === folderPath.toLowerCase()));
+  $effect(() => { label = savedPath ? bookmarks[savedPath] : ''; });
+
+  function saveBookmark() {
+    if (!folderPath || !label.trim()) return;
+    bookmarks[savedPath || folderPath] = label.trim();
+  }
   let source = $state<'auto' | 'official' | 'mirror'>('auto');
   let width = $state(854);
   let height = $state(480);
   let windowMode = $state<(typeof windowModes)[number]['value']>('custom');
   let jvmArgs = $state('');
-  let defaultDir = $state('');
   let directoryError = $state('');
   let saving = $state(false);
   let transferring = $state(false);
@@ -51,6 +62,12 @@
   let p2pEnabled = $state(true);
   let aria2Enabled = $state(true);
   let aria2Path = $state('');
+  let downloadLimit = $state(0);
+  let downloadConcurrency = $state(0);
+  const invalidLimit = $derived(!Number.isInteger(downloadLimit) || downloadLimit < 0 || downloadLimit > 1048576);
+  const invalidConcurrency = $derived(!Number.isInteger(downloadConcurrency) || downloadConcurrency < 0 || downloadConcurrency > 64);
+  let limitField: HTMLInputElement;
+  let concurrencyField: HTMLInputElement;
   let engineInfo = $state<DownloadEngineInfo | null>(null);
   let gpuPreference = $state<GpuPreference>('auto');
   let gpuStatus = $state<GpuStatus | null>(null);
@@ -180,17 +197,21 @@
     autoMemory = !!s.auto_memory;
     collector = s.gc_preset ?? 'custom';
     gameDir = s.game_dir || '';
+    bookmarks = { ...s.named_game_dirs };
     source = (s.download_source as 'auto' | 'official' | 'mirror') || 'auto';
     width = s.window_width || 854;
     height = s.window_height || 480;
     windowMode = s.fullscreen ? 'full' : s.follow_launcher_size ? 'follow' : 'custom';
     jvmArgs = s.jvm_args || '';
     gameArgs = s.game_args || '';
+    firstLaunchChinese = !!s.first_launch_chinese;
     priority = s.process_priority || 'normal';
     visibility = s.launcher_visibility || 'stay';
     p2pEnabled = s.p2p_enabled !== false;
     aria2Enabled = s.aria2_enabled !== false;
     aria2Path = s.aria2_path || '';
+    downloadLimit = s.download_limit_kib ?? 0;
+    downloadConcurrency = s.download_concurrency ?? 0;
     gpuPreference = normalizeGpu(s.gpu_preference);
   }
 
@@ -273,6 +294,10 @@
   async function save() {
     const s = $settings;
     if (!s || saving || transferring || !validPreferences()) return;
+    if (invalidLimit || invalidConcurrency) {
+      (invalidLimit ? limitField : concurrencyField).focus();
+      return;
+    }
     saving = true;
     const sourceChanged = source !== s.download_source;
     const gpuChanged = gpuPreference !== normalizeGpu(s.gpu_preference);
@@ -281,7 +306,11 @@
         ...s,
         ...portableFields(),
         game_dir: gameDir.trim(),
+        named_game_dirs: { ...bookmarks },
         download_source: source,
+        download_limit_kib: downloadLimit,
+        download_concurrency: downloadConcurrency,
+        first_launch_chinese: firstLaunchChinese,
         jvm_args: jvmArgs,
         game_args:gameArgs,
         p2p_enabled: p2pEnabled,
@@ -377,6 +406,17 @@
   </MyCard>
 
   <MyCard title="游戏目录" subtitle="所有版本、资产与依赖库都会放在这里">
+    {#if Object.keys(bookmarks).length}
+      <label class="field">常用目录
+        <select class="select" aria-label="常用目录" value={savedPath || ''}
+          onchange={e => { gameDir = e.currentTarget.value; }}>
+          <option value="" disabled>选择目录，保存后切换</option>
+          {#each Object.entries(bookmarks) as [path, title] (path)}
+            <option value={path}>{title} · {path}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
     <div class="row">
       <datalist id="recent-game-dirs">
         {#each $settings?.recent_game_dirs ?? [] as recent}<option value={recent}></option>{/each}
@@ -395,7 +435,19 @@
     {#if !gameDir.trim() && !defaultDir && directoryError}
       <p class="tip error" role="alert">{directoryError}</p>
     {:else}
-      <p class="tip">当前实际目录：<span class="mono">{gameDir.trim() || defaultDir || '读取中…'}</span></p>
+      <p class="tip">当前使用：<span class="mono">{defaultDir || '读取中…'}</span></p>
+    {/if}
+    {#if folderPath}
+      <div class="row bookmark-row">
+        <input class="input grow" aria-label="游戏目录名称" bind:value={label} maxlength="48"
+          placeholder="目录名称，例如 生存服" onkeydown={e => {
+            if (e.key === 'Enter' && !e.isComposing) saveBookmark();
+          }} />
+        <button class="btn btn-secondary" disabled={!label.trim() || (!!savedPath && label.trim() === bookmarks[savedPath])}
+          onclick={saveBookmark}>{savedPath ? '修改名称' : '加入常用'}</button>
+        {#if savedPath}<button class="btn btn-text" onclick={() => { if (savedPath) delete bookmarks[savedPath]; }}>移出常用</button>{/if}
+      </div>
+      <p class="tip">点「保存启动设置」应用目录更改。移出常用会保留游戏文件。</p>
     {/if}
   </MyCard>
 
@@ -449,6 +501,11 @@
     <label class="field">附加游戏参数
       <input class="input" bind:value={gameArgs} placeholder="用空格分隔，带空格的路径请加双引号" />
     </label>
+    <label class="check-row">
+      <input type="checkbox" role="switch" use:slideSwitch bind:checked={firstLaunchChinese} aria-describedby="first-language-help" />
+      新游戏首次启动使用简体中文
+    </label>
+    <p class="tip" id="first-language-help">游戏目录已有 options.txt 时，保留原来的语言和设置。</p>
   </MyCard>
 
   <MyCard title="GPU 渲染" subtitle="为启动器界面与投影 3D 预览选择独显或核显，切换后需要重启启动器完全生效">
@@ -511,11 +568,37 @@
     </div>
   </MyCard>
 
-  <MyCard title="下载引擎" subtitle="大文件使用 aria2 多线程加速，小文件仍由内置下载器并行处理">
+  <MyCard title="下载引擎" subtitle="保存后从下一批游戏文件开始生效。启动器更新不受影响。">
+    <div class="grid-2">
+      <div class="field">
+        <label for="download-limit">总下载限速（KiB/s）</label>
+        <input id="download-limit" type="number" class="input" min="0" max="1048576" step="1"
+          bind:this={limitField} bind:value={downloadLimit} aria-invalid={invalidLimit} aria-describedby="download-limit-help" />
+        <span id="download-limit-help" class="hint-text" class:error={invalidLimit} aria-live="polite">
+          {#if invalidLimit}请输入 0 至 1048576 的整数
+          {:else if downloadLimit === 0}0 表示不限速，1024 表示每秒 1 MiB
+          {:else}合计上限 {(downloadLimit / 1024).toLocaleString('zh-CN', { maximumFractionDigits: 3 })} MiB/s，填 0 取消限速{/if}
+        </span>
+      </div>
+      <div class="field">
+        <label for="download-concurrency">最大并发文件数</label>
+        <input id="download-concurrency" type="number" class="input" min="0" max="64" step="1"
+          bind:this={concurrencyField} bind:value={downloadConcurrency} aria-invalid={invalidConcurrency} aria-describedby="download-concurrency-help" />
+        <span id="download-concurrency-help" class="hint-text" class:error={invalidConcurrency} aria-live="polite">
+          {#if invalidConcurrency}请输入 0 至 64 的整数
+          {:else if downloadConcurrency === 0}0 表示自动，游戏资源 32 个，其他文件 16 个
+          {:else}每批最多同时下载 {downloadConcurrency} 个文件，填 0 恢复自动{/if}
+        </span>
+      </div>
+    </div>
     <label class="check-row">
-      <input type="checkbox" role="switch" use:slideSwitch bind:checked={aria2Enabled} />
-      启用 aria2 加速（大于 512 KB 的文件）
+      <input type="checkbox" role="switch" use:slideSwitch bind:checked={aria2Enabled} aria-describedby="aria2-policy" />
+      不限速时使用 aria2 加速大文件
     </label>
+    <p id="aria2-policy" class="tip" role="status">
+      {#if downloadLimit > 0 && !invalidLimit}限速期间统一使用内置下载器，取消限速后恢复此设置。
+      {:else}安装器、客户端、Mod 和整合包可以使用 aria2。小型资源使用内置下载器。{/if}
+    </p>
     <div class="row engine-row">
       <input
         class="input grow"
@@ -537,9 +620,6 @@
         <span class="mono">aria2\aria2c.exe</span> 即可自动识别。
       </p>
     {/if}
-    <p class="tip">
-      aria2 只用于安装器、客户端 jar、Mod、整合包等大型文件；游戏资源等大量小文件仍使用内置并行下载。
-    </p>
   </MyCard>
 
   <MyCard title="P2P 功能" subtitle="关闭后仍可通过 GitHub Releases 更新启动器">
@@ -567,6 +647,8 @@
 </div>
 
 <style>
+  .bookmark-row { flex-wrap: wrap; margin-top: var(--space-sm); }
+  .bookmark-row input { min-width: 10em; }
   .stack {
     display: flex;
     flex: 1;

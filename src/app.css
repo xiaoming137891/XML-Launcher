@@ -143,6 +143,9 @@ html, body {
   user-select: none;
   accent-color: var(--primary);
 }
+/* Keep rem tied to the user's browser size. Applying .875rem to both
+   html and body would turn a 14px base into 12.25px. */
+html { font-size: 100%; }
 html:not([data-ui-enabled='true']) body {
   background: radial-gradient(ellipse at 3% 6%, color-mix(in srgb, var(--primary) 19%, var(--bg)), transparent 57%),
     radial-gradient(ellipse at 90% 90%, color-mix(in srgb, var(--primary) 11%, var(--bg)), transparent 54%), var(--bg);
@@ -481,6 +484,11 @@ html[data-ui-enabled='true'] .app-root :is(.input, textarea)::placeholder {
     transition: opacity var(--dur-fast) var(--ease-out);
   }
   .selection-held .selection-lens::before { opacity: 1; }
+  html:not([data-ui-category='solid']):not([data-ui-fallback='solid']) .selection-held .selection-lens {
+    background-image: linear-gradient(165deg, var(--glass-rim), transparent 35%, transparent 65%, var(--pcl-active));
+    outline: 1px solid var(--glass-rim);
+    outline-offset: -1px;
+  }
 }
 .app-root .selection-track:not(.selection-vertical) .selection-lens {
   border-radius: 99px;

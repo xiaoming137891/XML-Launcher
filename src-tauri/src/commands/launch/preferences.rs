@@ -2,7 +2,62 @@ use crate::{
     commands::profile::Profile,
     models::{JavaInfo, Settings},
 };
-use std::{fs, path::Path};
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
+
+fn language_code(base: &str, merged: &serde_json::Value) -> Option<&'static str> {
+    // Minecraft changed the language key to lower case in 1.11. Earlier than
+    // 1.1 there is no language option. Snapshots can use their release date.
+    let mut parts = base.split('.');
+    match parts.next().and_then(|v| v.parse::<u32>().ok()) {
+        Some(1) => {
+            let minor = parts
+                .next()?
+                .split(|c: char| !c.is_ascii_digit())
+                .next()?
+                .parse::<u32>()
+                .ok()?;
+            match minor {
+                0 => None,
+                1..=10 => Some("zh_CN"),
+                _ => Some("zh_cn"),
+            }
+        }
+        Some(2..) => Some("zh_cn"),
+        _ => {
+            let date = merged["releaseTime"].as_str()?.get(..10)?;
+            if date >= "2016-11-14" {
+                Some("zh_cn")
+            } else if date >= "2012-01-12" {
+                Some("zh_CN")
+            } else {
+                None
+            }
+        }
+    }
+}
+
+pub(super) fn first_language(dir: &Path, base: &str, merged: &serde_json::Value) -> io::Result<()> {
+    // Let YOSBR seed the full modpack defaults when it supplies its own options.
+    if dir.join("config/yosbr/options.txt").exists() {
+        return Ok(());
+    }
+    let Some(lang) = language_code(base, merged) else {
+        return Ok(());
+    };
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dir.join("options.txt"))
+    {
+        Ok(mut file) => writeln!(file, "lang:{lang}"),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e),
+    }
+}
 
 // The launcher targets Windows. Keep this binding local to avoid adding a crate.
 #[repr(C)]
@@ -143,6 +198,39 @@ pub(super) fn quit_after_game(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_language_respects_original_options_and_legacy_case() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let options = dir.join("options.txt");
+        let json = serde_json::Value::Null;
+        fs::create_dir(&dir).unwrap();
+        first_language(&dir, "1.0", &json).unwrap();
+        assert!(!options.exists());
+        first_language(&dir, "1.10.2", &json).unwrap();
+        assert_eq!(fs::read_to_string(&options).unwrap(), "lang:zh_CN\n");
+        fs::write(&options, "lang:en_us\nfullscreen:true\n").unwrap();
+        first_language(&dir, "1.20.1", &json).unwrap();
+        assert_eq!(
+            fs::read_to_string(&options).unwrap(),
+            "lang:en_us\nfullscreen:true\n"
+        );
+        fs::remove_file(&options).unwrap();
+        fs::create_dir_all(dir.join("config/yosbr")).unwrap();
+        fs::write(dir.join("config/yosbr/options.txt"), "lang:ja_jp\n").unwrap();
+        first_language(&dir, "1.20.1", &json).unwrap();
+        assert!(!options.exists());
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(language_code("1.11", &json), Some("zh_cn"));
+        assert_eq!(language_code("26.1", &json), Some("zh_cn"));
+        assert_eq!(
+            language_code(
+                "custom",
+                &serde_json::json!({"releaseTime":"2020-01-01T00:00:00Z"})
+            ),
+            Some("zh_cn")
+        );
+    }
 
     #[test]
     fn quit_only_after_a_known_clean_exit_while_idle() {

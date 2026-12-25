@@ -3,13 +3,14 @@
   import { selection as slideSelection } from '$lib/selection';
   import { importPack } from '$lib/modpacks';
   import GameUpdateNotice from '$lib/components/GameUpdateNotice.svelte';
+  import HomeNotice from '$lib/components/HomeNotice.svelte';
   import { foldLayout } from '$lib/motion';
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { get } from 'svelte/store';
   import { hintErrorLog } from '$lib/stores/hint';
   import { refreshVersions, selectVersion } from '$lib/version-selection';
-  import LoadingSpinner from '$lib/components/LoadingSpinner.svelte';
+  import ProgressBar from '$lib/components/ProgressBar.svelte';
   import NavIcon from '$lib/components/NavIcon.svelte';
   import MicrosoftLogin from '$lib/components/MicrosoftLogin.svelte';
   import MyCard from '$lib/components/MyCard.svelte';
@@ -42,9 +43,31 @@
 
   const visibleVersions = $derived($versions.filter(v => !v.profile?.hidden));
   const versionCount = $derived(visibleVersions.length);
-  let busy = $state(false);
+  const phases = {
+    profile: '检查登录方式', files: '检查游戏文件', java: '准备 Java',
+    options: '配置启动参数', starting: '启动游戏进程'
+  };
+  const fileStages: Record<string, string> = {
+    client: '下载游戏客户端', 'library-verify': '补齐依赖库',
+    'asset-index': '下载资源索引', 'asset-verify': '补齐游戏资源', java: '下载 Java'
+  };
+  interface LaunchProgress {
+    id: string; version: string; phase: keyof typeof phases | 'finished';
+    stage: string; done: number; total: number; cancelling: boolean;
+  }
+  let pendingVersion = $state('');
+  let attempt = $state<LaunchProgress | null>(null);
+  let cancellingId = $state('');
+  let launchButton = $state<HTMLButtonElement>();
+  let cancelButton = $state<HTMLButtonElement>();
+  let progressRevision = 0;
+  const busy = $derived(!!pendingVersion || !!attempt);
+  const cancelling = $derived(!!attempt && (attempt.cancelling || attempt.id === cancellingId));
+  const phase = $derived(attempt && attempt.phase !== 'finished' ? attempt.phase : 'profile');
+  const step = $derived(Object.keys(phases).indexOf(phase) + 1);
+  const steps = Object.keys(phases).length;
+  const phaseLabel = $derived(attempt?.stage ? (fileStages[attempt.stage] ?? phases[phase]) : phases[phase]);
   let repairing = $state(false);
-  let progressHintId = $state(0);
   let confirmStop = $state(false);
   let support = $state<'author'|'game'|null>(null);
   let launches = $state(0);
@@ -80,8 +103,19 @@
   const running = $derived($gameState.running);
 
   let disposed = false;
+  function applyProgress(p: LaunchProgress) {
+    progressRevision++;
+    if (p.phase !== 'finished') {
+      attempt = p;
+    } else if (attempt?.id === p.id) {
+      attempt = null;
+      cancellingId = '';
+      void pollState();
+    }
+  }
   async function subscribe() {
     const listeners = await Promise.all([
+      onEvent<LaunchProgress>('launch-progress', applyProgress),
       onEvent<{ level: string; text: string }>('game-log', (p) => {
         if (p.level === 'ERROR') hintErrorLog(p.text);
       }),
@@ -94,14 +128,21 @@
         pollState();
       })
     ]);
-    if (disposed) listeners.forEach((off) => off());
-    else unlisten.push(...listeners);
+    if (disposed) {
+      listeners.forEach((off) => off());
+      return;
+    }
+    unlisten.push(...listeners);
+    // Return to the same launch after visiting Settings or Downloads. An
+    // intervening event is newer than this snapshot and must always win.
+    const revision = progressRevision;
+    const r = await call<LaunchProgress>(CMD.getLaunchProgress);
+    if (!disposed && revision === progressRevision && r.code === 200 && r.data?.id) applyProgress(r.data);
   }
 
   onMount(() => {
     void pollState();
-    void subscribe();
-    void call<string>(CMD.requestedInstance).then(r => {
+    void subscribe().then(() => call<string>(CMD.requestedInstance)).then(r => {
       if (disposed) return;
       if (r.code >= 400) { hint('error', r.msg); return; }
       if (!r.data) return;
@@ -157,6 +198,7 @@
   }
 
   async function selectAndLaunch(v: LocalVersion) {
+    if (busy || repairing) return;
     if (selected !== v.name) await selectVersion(v.name);
     await launch(v.name);
   }
@@ -182,23 +224,41 @@
       confirmStop = true;
       return;
     }
-    busy = true;
+    pendingVersion = name;
     try {
       if (!(await prepareAccount())) return;
-      progressHintId = progressHint('正在检查文件并启动游戏…');
       const r = await call<GameState>(CMD.launchGame, { version: name });
       if (r.code === 200 && r.data) {
         gameState.set(r.data);
         afterLaunch();
-        finishProgressHint(progressHintId, 'success', '游戏已启动，等待主菜单加载…');
-        hint('info', `PID ${r.data.pid} · 日志实时输出中`);
+        hint('success', '游戏已启动，等待主菜单加载…');
+      } else if (r.code === 499) {
+        hint('info', '已取消启动，已完成的下载会保留');
       } else {
-        finishProgressHint(progressHintId, 'error', `启动失败：${r.msg}`);
+        hint('error', `启动失败：${r.msg}`);
       }
     } finally {
-      busy = false;
+      pendingVersion = '';
     }
   }
+
+  async function cancelLaunch() {
+    if (!attempt || cancelling || phase === 'starting') return;
+    const id = attempt.id;
+    cancellingId = id;
+    const r = await call(CMD.cancelLaunch, { id });
+    if (r.code !== 200 && attempt?.id === id) {
+      cancellingId = '';
+      hint(r.code === 409 ? 'info' : 'error', r.msg);
+    }
+  }
+
+  // Preserve a keyboard user's place when the temporary control disappears.
+  $effect.pre(() => {
+    if (!attempt && cancelButton && document.activeElement === cancelButton) {
+      void tick().then(() => launchButton?.focus({ preventScroll: true }));
+    }
+  });
 
   async function stopGame() {
     confirmStop = false;
@@ -250,9 +310,24 @@
     </div>
     <div class="login">
       {#if busy}
-        <div class="launching" role="status">
-          <LoadingSpinner text="正在启动游戏" />
-          <span class="truncate">{selected}</span>
+        <div class="launching">
+          <div class="stage" role="status" aria-atomic="true">
+            <small>第 {step} / {steps} 步</small>
+            <strong>{cancelling ? '正在取消启动…' : phaseLabel}</strong>
+          </div>
+          {#if attempt && attempt.total > 0}
+            <ProgressBar percent={100 * attempt.done / attempt.total} label={`${attempt.done} / ${attempt.total} 个文件`} />
+          {:else}
+            <div class="steps" aria-hidden="true">
+              {#each Object.keys(phases) as key, i (key)}
+                <span class:complete={i + 1 < step} class:current={i + 1 === step}></span>
+              {/each}
+            </div>
+          {/if}
+          {#if attempt && phase !== 'starting'}
+            <button class="btn btn-secondary" onclick={cancelLaunch} bind:this={cancelButton}
+              aria-disabled={cancelling}>取消启动</button>
+          {/if}
         </div>
       {:else if loginKind === 'microsoft' && !profile}
         <MicrosoftLogin compact />
@@ -284,10 +359,12 @@
           <span class="truncate">{$gameState.version} · PID {$gameState.pid}</span>
         </button>
       {:else if selectedObj}
-        <button class="btn btn-primary launch" disabled={busy || repairing || installing || (loginKind === 'microsoft' && !profile)}
-          onclick={() => launch()} title={selected}>
-          {installing ? '安装中…' : busy ? '正在启动…' : '启动游戏'}
-          <span class="truncate">{selected}</span>
+        <button class="btn btn-primary launch" bind:this={launchButton}
+          disabled={repairing || (!busy && (installing || (loginKind === 'microsoft' && !profile)))}
+          aria-disabled={busy}
+          onclick={() => launch()} title={attempt?.version || pendingVersion || selected}>
+          {busy ? cancelling ? '正在取消…' : '正在启动…' : installing ? '安装中…' : '启动游戏'}
+          <span class="truncate">{attempt?.version || pendingVersion || selected}</span>
         </button>
       {:else}
         <button class="btn btn-primary launch" onclick={() => goto('/download')}>
@@ -322,6 +399,7 @@
       </button>
       <GameUpdateNotice />
     </header>
+    <HomeNotice />
     {#if !versionCount && $versions.length}
       <MyCard title="版本已隐藏"><button class="btn btn-secondary" onclick={() => goto('/version-manage')}>查看全部版本</button></MyCard>
     {:else if !versionCount}
@@ -466,6 +544,13 @@
     display: inline-block; width: 16px; height: 16px;
   }
   .tip { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); font-variant-numeric: tabular-nums; }
-  .launching { flex-direction: column; color: var(--primary); font-size: 20px; }
-  .launching span { max-width: 245px; font-size: 13px; }
+  .launching { flex-direction: column; width: 100%; gap: var(--space-md); }
+  .stage { display: grid; text-align: center; gap: var(--space-xs); }
+  .stage small { color: var(--muted); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
+  .stage strong { color: var(--text); font-size: var(--fs-heading); line-height: var(--lh-heading); }
+  .steps { display: flex; width: 100%; gap: var(--space-xs); }
+  .steps span { height: 6px; flex: 1; border-radius: var(--radius-sm); background: var(--track-bg); }
+  .steps .complete, .steps .current { background: var(--primary); }
+  .steps .current { opacity: .55; }
+  .launch-left button[aria-disabled='true'] { cursor: progress; opacity: .78; }
 </style>

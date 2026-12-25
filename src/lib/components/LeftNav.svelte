@@ -2,12 +2,16 @@
   import { selection as slideSelection } from '$lib/selection';
   import { page } from '$app/state';
   import { MORE_ITEMS, go } from '$lib/stores/nav';
+  import { home } from '$lib/stores/home';
   import { arrowFocus } from '$lib/motion';
   import NavIcon from './NavIcon.svelte';
+
+  const visible = $derived(MORE_ITEMS.filter(item =>
+    item.href === '/logs' || item.href === page.url.pathname || !$home.hidden.includes(item.href)));
 </script>
 
 <nav class="pcl-sidebar" use:slideSelection={'y'} use:arrowFocus={'vertical'} aria-label="更多">
-  {#each MORE_ITEMS as item (item.href)}
+  {#each visible as item (item.href)}
     <button class="pcl-nav-item" class:active={page.url.pathname === item.href}
       aria-current={page.url.pathname === item.href ? 'page' : undefined}
       onclick={() => go(item.href)}>

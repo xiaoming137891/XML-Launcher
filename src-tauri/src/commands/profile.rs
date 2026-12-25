@@ -18,6 +18,7 @@ pub struct Profile {
     pub fullscreen: Option<bool>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    pub window_title: String,
     pub login_mode: String,
     pub disable_mod_updates: bool,
     pub java_path: String,
@@ -28,6 +29,11 @@ pub struct Profile {
 
 impl Profile {
     fn validate(&self) -> AppResult<()> {
+        if self.window_title.encode_utf16().count() > 100
+            || self.window_title.chars().any(char::is_control)
+        {
+            return Err(AppError::param("游戏窗口标题请使用不超过 100 个字符的单行文字"));
+        }
         if self.width.is_some_and(|n| !(320..=16384).contains(&n))
             || self.height.is_some_and(|n| !(240..=16384).contains(&n))
         {
@@ -136,6 +142,7 @@ pub fn save_instance_profile(version: String, mut profile: Profile) -> ApiResp<(
             return Err(AppError::param("版本不存在，请刷新列表"));
         }
         profile.description = profile.description.trim().to_owned();
+        profile.window_title = profile.window_title.trim().to_owned();
         profile.java_path = profile.java_path.trim().to_owned();
         profile.server = profile.server.trim().to_owned();
         profile.validate()?;
@@ -170,6 +177,19 @@ pub fn save_instance_profile(version: String, mut profile: Profile) -> ApiResp<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn old_profiles_keep_the_original_title_and_new_titles_are_single_line() {
+        let mut p: Profile = serde_json::from_str(r#"{"favorite":true}"#).unwrap();
+        assert!(p.favorite && p.window_title.is_empty());
+        p.window_title = "世界".repeat(50);
+        p.validate().unwrap();
+        assert_eq!(serde_json::from_slice::<Profile>(&serde_json::to_vec(&p).unwrap()).unwrap(), p);
+        for title in ["🎮".repeat(51), "foo\nbar".to_string(), "foo\0bar".to_string()] {
+            p.window_title = title;
+            assert!(p.validate().is_err());
+        }
+    }
+
     #[test]
     fn overrides_are_optional_and_server_uses_correct_syntax() {
         let mut settings = Settings::default();

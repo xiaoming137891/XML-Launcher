@@ -26,6 +26,9 @@ export interface Settings {
   auto_memory?: boolean;
   gc_preset?: 'custom' | 'default' | 'g1' | 'zgc';
   download_source: 'auto' | 'official' | 'mirror' | string;
+  download_limit_kib?: number;
+  download_concurrency?: number;
+  first_launch_chinese?: boolean;
   game_dir: string;
   selected_account: string;
   selected_version: string;
@@ -39,6 +42,7 @@ export interface Settings {
   process_priority?: string;
   game_args?: string;
   recent_game_dirs?: string[];
+  named_game_dirs?: Record<string, string>;
   p2p_adapter: string;
   p2p_enabled: boolean;
   aria2_enabled: boolean;
@@ -107,6 +111,7 @@ export interface InstanceProfile {
   fullscreen: boolean | null;
   width?: number | null;
   height?: number | null;
+  window_title?: string;
   login_mode?: string;
   disable_mod_updates?: boolean;
   java_path: string;

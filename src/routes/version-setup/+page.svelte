@@ -12,6 +12,7 @@
   import VersionIcon from '$lib/components/VersionIcon.svelte';
   import SchematicManager from '$lib/SchematicManager.svelte';
   import InstanceOptions from './InstanceOptions.svelte';
+  import LoaderCopy from './LoaderCopy.svelte';
   import WorldFiles from './WorldFiles.svelte';
   import VersionDialogs from '../version-manage/VersionDialogs.svelte';
   import { refreshVersions, selectVersion } from '$lib/version-selection';
@@ -424,6 +425,7 @@
       <WorldFiles version={targetName} disabled={locked} />
       <MyCard title="高级管理">
         <div class="buttons">
+          {#key target.name}<LoaderCopy {target} disabled={!!locked || exporting} />{/key}
           <button class="btn btn-secondary" disabled={exporting || locked} onclick={() => { includeConfig = false; exportOptions = newExport(targetName); showExport = true; }}><NavIcon name="modpack" size={15} />{exporting ? '正在导出…' : '导出整合包'}</button>
           <button class="btn btn-secondary" onclick={repair} disabled={locked} title="检查完整性并重新下载缺失的文件">
             {repairing ? '校验中…' : '补全文件'}

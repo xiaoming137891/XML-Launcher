@@ -1,5 +1,6 @@
 <script lang="ts">
   import { selection as slideSelection } from '$lib/selection';
+  import { DOWNLOAD_TABS as TABS, home } from '$lib/stores/home';
   import { onMount, onDestroy, tick } from 'svelte';
   import NavIcon from '$lib/components/NavIcon.svelte';
   import { arrowFocus, foldLayout, navigatePane, surface } from '$lib/motion';
@@ -7,6 +8,8 @@
   import MyCard from '$lib/components/MyCard.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import LoadingSpinner from '$lib/components/LoadingSpinner.svelte';
+  import OptiFabric from './OptiFabric.svelte';
+  import { slideSwitch } from '$lib/fluid-controls';
   import { open } from '@tauri-apps/plugin-dialog';
   import { choosePack, importPack, importingPack } from '$lib/modpacks';
   import { openUrl } from '@tauri-apps/plugin-opener';
@@ -29,7 +32,7 @@
     loaderLabel
   } from '$lib/stores/app';
 
-  type TabKey = 'vanilla' | 'mod' | 'modpack' | 'datapack' | 'resourcepack' | 'shader';
+  type TabKey = typeof TABS[number]['k'];
   type DownloadSource = 'auto' | 'official' | 'mirror';
   type ContentSource = 'modrinth' | 'curseforge';
 
@@ -57,14 +60,6 @@
     { k: 'quilt', t: 'Quilt' }
   ];
 
-  const TABS: Array<{ k: TabKey; t: string }> = [
-    { k: 'vanilla', t: '原版游戏' },
-    { k: 'mod', t: 'Mod' },
-    { k: 'modpack', t: '整合包' },
-    { k: 'datapack', t: '数据包' },
-    { k: 'resourcepack', t: '资源包' },
-    { k: 'shader', t: '光影包' }
-  ];
   const LOADERS = [
     { k: 'vanilla', t: '原版', d: '官方纯净版' },
     { k: 'forge', t: 'Forge', d: '老牌加载器' },
@@ -87,6 +82,8 @@
   let resourceOrigin: ListOrigin;
   const overlaySelector = '[aria-modal="true"], .dock-btn[aria-expanded="true"]';
   let tab = $state<TabKey>('vanilla');
+  const visibleTabs = $derived(TABS.filter(item =>
+    item.k === 'vanilla' || item.k === tab || !$home.hidden.includes('/download?tab=' + item.k)));
   let source = $state<DownloadSource>('auto');
   let sourceSaving = $state(false);
   let sourceTouched = false;
@@ -104,6 +101,7 @@
   let loaderLoading = $state(false);
   let loaderVersion = $state('');
   let withFabricApi = $state(true);
+  let bridge = $state<{ fileId: string; optifine: string } | undefined>();
   let installing = $state(false);
   let loaderReqId = 0;
 
@@ -493,6 +491,7 @@
   }
 
   async function changeLoaderKind(kind: string) {
+    if (kind !== 'fabric') bridge = undefined;
     loaderKind = kind;
     await loadLoaderVersions();
   }
@@ -512,7 +511,7 @@
   }
 
   async function installLoader() {
-    if (!loaderMc || loaderKind === 'optifine') return;
+    if (installing || !loaderMc || loaderKind === 'optifine') return;
     if (loaderKind !== 'vanilla' && !loaderVersion) {
       hint('error', '请选择加载器版本');
       return;
@@ -522,6 +521,8 @@
     const kind = loaderKind;
     const version = loaderVersion;
     const withApi = withFabricApi;
+    const addon = kind === 'fabric' && bridge ? { ...bridge } : undefined;
+    if (addon && !addon.fileId) return;
     const selectedBefore = $currentVersion || $settings?.selected_version || '';
     installing = true;
     try {
@@ -540,16 +541,22 @@
         currentVersion.set(installed);
         await saveSelectedVersion(installed);
       }
+      const failed: string[] = [];
       if (kind === 'fabric' && withApi) {
         const api = await call<string[]>(CMD.installFabricApi, {
           version: installed,
           mcVersion: mc
         });
-        if (api.code === 200) hint('success', 'Fabric API 已安装到 mods');
-        else hint('info', `Fabric API 未安装：${api.msg}`);
+        if (api.code !== 200) failed.push('Fabric API 未安装：' + api.msg);
       }
-      hint('success', `${LOADERS.find((l) => l.k === kind)?.t} 安装完成：${installed}`);
+      if (addon) {
+        const r = await call<string[]>(CMD.installOptiFabric, { version: installed, ...addon });
+        if (r.code !== 200) failed.push('OptiFabric 未安装：' + r.msg);
+      }
       await refreshVersions();
+      if (failed.length) hint('error', installed + ' 已安装。' + failed.join('。'));
+      else if (addon && !addon.optifine) hint('info', '已安装 Fabric 和 OptiFabric。启动前请将匹配的 OptiFine 放入 mods。');
+      else hint('success', (addon ? 'Fabric、OptiFabric 和 OptiFine' : LOADERS.find(l => l.k === kind)?.t) + ' 安装完成：' + installed);
     } finally {
       installing = false;
     }
@@ -1298,8 +1305,8 @@
 
 <div class="pcl-split">
   <nav class="pcl-sidebar" use:slideSelection={'y'} use:arrowFocus={'vertical'} aria-label="下载分类">
-    {#each TABS as item (item.k)}
-      {#if item.k === 'mod'}<div class="pcl-section">社区资源</div>{/if}
+    {#each visibleTabs as item, index (item.k)}
+      {#if index === 1}<div class="pcl-section">社区资源</div>{/if}
       <div class="tab-row">
         <button
           class="pcl-nav-item"
@@ -1420,9 +1427,10 @@
               {#if l.k === 'fabric' && picked}
                 <label class="card api-check">
                   <span class="loader-label">Fabric API</span>
-                  <input type="checkbox" bind:checked={withFabricApi} disabled={installing} />
+                  <input type="checkbox" role="switch" use:slideSwitch bind:checked={withFabricApi} disabled={installing} />
                   同时安装 Fabric API（大多数 Fabric Mod 需要）
                 </label>
+                <OptiFabric mc={loaderMc} busy={installing} bind:choice={bridge} />
               {/if}
             {/each}
           </div>
@@ -1594,7 +1602,7 @@
       <button
         class="btn btn-primary start"
         onclick={installLoader}
-        disabled={installing || !loaderMc || loaderLoading || (loaderKind !== 'vanilla' && !loaderVersion)}
+        disabled={installing || !loaderMc || loaderLoading || (loaderKind !== 'vanilla' && !loaderVersion) || (loaderKind === 'fabric' && !!bridge && !bridge.fileId)}
       >
         {#if installing}<span class="spin"></span>{:else}<NavIcon name="download" size={15} />{/if}
         {installing ? '正在下载…' : '开始下载'}
@@ -1947,8 +1955,8 @@
   .download-pane.configuring { padding-bottom: 82px; }
   .loading { margin: 50px auto; padding: 20px; }
   .loading:only-child { margin: auto; }
-  .source-picker { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-dim); }
-  .source-picker .select { height: 25px; font-size: 12px; padding: 0 6px; }
+  .source-picker { display: flex; align-items: center; gap: 7px; font-size: var(--fs-caption); color: var(--text-dim); }
+  .source-picker .select { min-height: max(28px, 1.8em); height: auto; font-size: inherit; padding: 0 6px; }
   .game-list { padding: 0 18px 12px 20px; }
   .game-row, .loader-row, .resource {
     display: flex;
@@ -1973,7 +1981,7 @@
   }
   .installed { color: var(--ok); margin-left: auto; }
   .install-head { display: flex; align-items: center; padding: 15px 16px 15px 12px; gap: 10px; }
-  .install-title { font-size: 15px; flex: 1; min-width: 0; }
+  .install-title { font-size: var(--fs-heading); flex: 1; min-width: 0; }
   .install-options { display: flex; flex-direction: column; gap: 12px; }
   .loader-top { position: relative; }
   .loader-head, .api-check {
@@ -1984,12 +1992,12 @@
     padding: 0 16px;
     min-height: 40px;
     text-align: left;
-    font-size: 13px;
+    font-size: var(--fs-label);
     border-radius: var(--radius);
   }
   .loader-head:hover, .loader-head.picked { color: var(--primary-dim); }
   .loader-head:disabled { background: transparent; }
-  .loader-label { width: 110px; font-size: 14px; font-weight: 600; }
+  .loader-label { width: max(110px, 6.5em); font-size: var(--fs-body); font-weight: 600; }
   .loader-value { flex: 1; padding-right: 32px; }
   .loader-head:not(.picked) .loader-value { color: var(--text-dim); }
   .fold-icon { display: inline-flex; transition: transform var(--dur-reveal) var(--spring-ui); }
@@ -1998,10 +2006,10 @@
   .loader-content { padding: 0 18px 15px 20px; }
   .loader-note { font-size: var(--fs-label); line-height: var(--lh-body); color: var(--text-dim); }
   .loader-list { max-height: 224px; overflow-y: auto; }
-  .loader-row { height: 32px; font-size: 13px; }
+  .loader-row { min-height: max(32px, 1.85em); font-size: var(--fs-label); overflow-wrap: anywhere; }
   .loader-row.selected { box-shadow: inset 3px 0 0 var(--primary); }
-  .api-check { cursor: pointer; }
-  .api-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--primary); }
+  .api-check { cursor: pointer; flex-wrap: wrap; padding-block: var(--space-xs); }
+  .api-check input { margin: 0; }
   .start {
     position: absolute;
     bottom: 21px;

@@ -21,6 +21,9 @@ export function selection(root: HTMLElement, axis: 'x' | 'y' = 'x') {
   let animation: Animation | undefined;
   let box: Box | undefined;
   let dragStart: Box | undefined;
+  let pressed: HTMLElement | null = null;
+  let lastCenter: number | undefined;
+  let glint = 0;
   let choices: { el: HTMLElement; box: Box }[] = [];
   let blockClick = false;
   let current: HTMLElement | null = null;
@@ -57,8 +60,9 @@ export function selection(root: HTMLElement, axis: 'x' | 'y' = 'x') {
     animation = lens.animate(Array.from({length: 25}, (_, i) => {
       const t = i * ms / 24;
       const d = stretch * Math.sin(Math.PI * (i / 24) ** .6) * (1 - i / 24);
-      return { transform: 'translate(' + (dx(t) - next.w * d / 2) + 'px,' + (dy(t) + next.h * d / 4) +
-        'px) scale(' + (sx(t) + d) + ',' + (sy(t) - d / 2) + ')' };
+      const dw = horizontal ? d : -d / 2, dh = horizontal ? -d / 2 : d;
+      return { transform: 'translate(' + (dx(t) - next.w * dw / 2) + 'px,' + (dy(t) - next.h * dh / 2) +
+        'px) scale(' + (sx(t) + dw) + ',' + (sy(t) + dh) + ')' };
     }), ms);
   }
   function sync(immediate = false) {
@@ -73,8 +77,14 @@ export function selection(root: HTMLElement, axis: 'x' | 'y' = 'x') {
   }
   function down(event: PointerEvent) {
     blockClick = false;
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey ||
-        !(event.target instanceof Element) || !current || !current.contains(event.target)) return;
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || track.active ||
+        !(event.target instanceof Element) || !current || current.matches(':disabled')) return;
+    const rect = lens.getBoundingClientRect();
+    const onLens = animation?.playState === 'running' && event.clientX >= rect.left && event.clientX <= rect.right &&
+      event.clientY >= rect.top && event.clientY <= rect.bottom;
+    if (!current.contains(event.target) && !onLens) return;
+    const target = event.target.closest<HTMLElement>(option);
+    if (target?.matches(':disabled') || (event.target.closest('button,a') && !target)) return;
     choices = Array.from(root.querySelectorAll<HTMLElement>(option))
       .filter(el => !el.matches(':disabled') && el.offsetWidth)
       .map(el => ({el, box: layout(el)}));
@@ -82,18 +92,29 @@ export function selection(root: HTMLElement, axis: 'x' | 'y' = 'x') {
     if (!horizontal && root.scrollHeight > root.clientHeight + 1 && event.pointerType === 'touch') return;
     dragStart = presentation();
     if (!dragStart || !track.begin(event)) return;
+    pressed = target;
+    lastCenter = centerOf(dragStart);
     move(dragStart, 0, true);
     root.classList.add('selection-held');
-    const rect = current.getBoundingClientRect();
-    const grab = clamp((event.clientX - rect.left) / rect.width - .5, -.43, .43);
-    lens.style.setProperty('--glint-x', (grab * 100) + '%');
+    glint = clamp((event.clientX - rect.left) / Math.max(rect.width, 1) - .5, -.43, .43);
+    lens.style.setProperty('--glint-x', (glint * 100) + '%');
   }
   function drag(event: PointerEvent) {
     if (!track.owns(event) || !dragStart || !box) return;
     track.move(event);
     const raw = dragStart[axis] + (horizontal ? track.dx : track.dy);
     const at = rubberBand(raw, choices[0].box[axis], choices.at(-1)!.box[axis], 10);
-    lens.style.transform = (horizontal ? 'translateX(' : 'translateY(') + (at - box[axis]) + 'px)';
+    lastCenter = at + extent(dragStart) / 2;
+    if (reduced.matches) return;
+    const speed = clamp(track.velocity()[axis] / 1600, -1, 1);
+    const distortion = Math.abs(speed) * .075;
+    const dw = horizontal ? distortion : -distortion / 2;
+    const dh = horizontal ? -distortion / 2 : distortion;
+    const offset = at - box[axis];
+    const x = (horizontal ? offset : 0) - box.w * dw / 2;
+    const y = (horizontal ? 0 : offset) - box.h * dh / 2;
+    lens.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + (1+dw) + ',' + (1+dh) + ')';
+    lens.style.setProperty('--glint-x', (clamp(glint - speed * .2, -.46, .46) * 100) + '%');
   }
   function end(event: PointerEvent) {
     if (!track.owns(event) || !dragStart) return;
@@ -106,7 +127,7 @@ export function selection(root: HTMLElement, axis: 'x' | 'y' = 'x') {
       event.clientX >= bounds.left - 10 && event.clientX <= bounds.right + 10;
     const along = horizontal ? Math.abs(track.dx) > Math.abs(track.dy) : Math.abs(track.dy) > Math.abs(track.dx);
     const commit = up && inside && track.moved && along;
-    const center = centerOf(at);
+    const center = lastCenter ?? centerOf(at);
     // A flick can tip the nearest choice, never jump several labels beyond the pointer.
     const target = center + clamp(project(center, v) - center, -extent(at) * .32, extent(at) * .32);
     const distance = (b: Box) => Math.abs(centerOf(b) - target);
@@ -121,9 +142,11 @@ export function selection(root: HTMLElement, axis: 'x' | 'y' = 'x') {
       choice.el.focus({preventScroll:true});
       choice.el.click();
       current = choice.el;
-    } else if (tap && current) {
-      current.click();
+    } else if (tap && pressed?.isConnected) {
+      pressed.click();
     }
+    pressed = null;
+    lastCenter = undefined;
     if (current) move(layout(current), commit ? clamp(v, -850, 850) : 0);
   }
   function click(event: MouseEvent) {

@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const INDICES: &[&str] = &[
+pub(super) const INDICES: &[&str] = &[
     "mmc-pack.json",
     "modrinth.index.json",
     "mcbbs.packmeta",
@@ -26,7 +26,7 @@ fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default().trim()
 }
 
-fn version_id(id: &str) -> bool {
+pub(super) fn version_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 100
         && !id.starts_with('.')

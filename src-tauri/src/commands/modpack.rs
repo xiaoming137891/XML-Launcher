@@ -1,7 +1,9 @@
 //! Download original archives and install local or online packs through the same importer.
 mod export;
+mod import;
 mod manifest;
 pub use export::*;
+use import::unpack;
 
 use crate::commands::{download, version};
 use crate::error::{to_resp, ApiResp, AppError, AppResult};
@@ -12,7 +14,6 @@ use manifest::{normal_path, Manifest};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
@@ -246,64 +247,6 @@ pub async fn install_local_modpack(
 
 fn extract(path: &Path, root: &Path) -> AppResult<Manifest> {
     unpack(path, root, false)
-}
-
-// Inspect only the small metadata entries. Do not unpack mod jars twice just
-// to let the player choose whether to include optional client-side files.
-fn unpack(path: &Path, root: &Path, metadata_only: bool) -> AppResult<Manifest> {
-    let mut zip = zip::ZipArchive::new(File::open(path)?)?;
-    let mut remaining = 16u64 * 1024 * 1024 * 1024;
-    if zip.len() > 200_000 {
-        return Err(AppError::param("整合包内文件数超过限制"));
-    }
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i)?;
-        if entry.is_dir() {
-            continue;
-        }
-        let out = normal_path(root, entry.name())?;
-        if entry.is_symlink() || entry.enclosed_name().is_none() {
-            return Err(AppError::param("整合包包含不支持的文件路径或链接"));
-        }
-        remaining = remaining
-            .checked_sub(entry.size())
-            .ok_or_else(|| AppError::param("整合包展开后超过 16 GiB，请检查文件"))?;
-        if metadata_only {
-            let key = out.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            if !matches!(
-                key,
-                "modrinth.index.json"
-                    | "mmc-pack.json"
-                    | "manifest.json"
-                    | "modpack.json"
-                    | "mcbbs.packmeta"
-                    | "instance.cfg"
-                    | "pack.json"
-            ) || out
-                .strip_prefix(root)
-                .map_or(true, |p| p.components().count() > 3)
-            {
-                continue;
-            }
-            if entry.size() > 16 * 1024 * 1024 {
-                return Err(AppError::param("整合包清单超过 16 MiB，请检查文件"));
-            }
-        }
-        if let Some(parent) = out.parent() {
-            util::ensure_dir(parent)?;
-        }
-        let mut output = File::create_new(&out)?;
-        let size = entry.size();
-        if std::io::copy(&mut entry.by_ref().take(size + 1), &mut output)? != size {
-            return Err(AppError::param("整合包文件大小与目录记录不一致"));
-        }
-    }
-    Manifest::read(
-        root,
-        path.file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("整合包"),
-    )
 }
 
 fn optional_key(f: &Value, cf: bool) -> Option<String> {
@@ -585,12 +528,123 @@ async fn install(
     let pack = tokio::task::spawn_blocking(move || extract(&path, &root))
         .await
         .map_err(|e| AppError::inner(e.to_string()))??;
+    let _lock = version::INSTALL_LOCK.lock().await;
+    install_prepared(app, pack, requested, defer_assets, optional).await
+}
+
+// Hold the same install lock across copying the local data and publishing the
+// new runtime. The original directory is never used as a staging destination.
+#[tauri::command]
+pub async fn migrate_loader(
+    app: AppHandle,
+    version: String,
+    loader: String,
+    loader_version: String,
+    name: String,
+    mods: bool,
+    worlds: bool,
+) -> ApiResp<String> {
+    let result = async {
+        let _lock = version::INSTALL_LOCK.lock().await;
+        if !matches!(
+            loader.as_str(),
+            "vanilla" | "fabric" | "forge" | "neoforge" | "quilt"
+        ) || (loader != "vanilla" && !manifest::version_id(&loader_version))
+        {
+            return Err(AppError::param("请选择有效的加载器与版本"));
+        }
+        if name.is_empty() || version::clean_version_name(&name) != name {
+            return Err(AppError::param("请为副本填写有效的版本名，最多 80 字"));
+        }
+        let dir = super::library::writable(&version)?;
+        let original = version::local_versions()?
+            .into_iter()
+            .find(|v| v.name == version)
+            .ok_or_else(|| AppError::param("找不到原版本，请刷新版本列表"))?;
+        if !manifest::version_id(&original.game_version) {
+            return Err(AppError::param("无法识别原版游戏版本"));
+        }
+        if mods && (loader != original.loader || loader == "vanilla") {
+            return Err(AppError::param("跨加载器时请在新版本中重新选择兼容的 Mod"));
+        }
+        let tmp = Scratch::new()?;
+        let folder = tmp.0.join("data");
+        let dest = folder.clone();
+        notify(&app, "modpack", "正在复制所选游戏内容");
+        tokio::task::spawn_blocking(move || copy_for_loader(&dir, &dest, mods, worlds))
+            .await
+            .map_err(|e| AppError::inner(e.to_string()))??;
+        super::library::writable(&version)?;
+        let pack = Manifest {
+            title: name,
+            mc: original.game_version,
+            version: if loader == "vanilla" {
+                String::new()
+            } else {
+                loader_version
+            },
+            loader,
+            folders: vec![folder],
+            mr: vec![],
+            cf: vec![],
+        };
+        install_prepared(&app, pack, None, true, None).await
+    }
+    .await;
+    complete(&app, result, "已创建加载器副本")
+}
+
+fn copy_for_loader(root: &Path, dest: &Path, mods: bool, worlds: bool) -> AppResult<()> {
+    let mut options = ExportOptions::default();
+    options.disabled = mods;
+    options.worlds = worlds;
+    for dir in ["mods", "config", "resourcepacks", "shaderpacks", "saves"] {
+        if (!mods && matches!(dir, "mods" | "config")) || (!worlds && dir == "saves") {
+            continue;
+        }
+        let from = root.join(dir);
+        if !from.is_dir() || from.is_symlink() {
+            continue;
+        }
+        for entry in walkdir::WalkDir::new(from)
+            .follow_root_links(false)
+            .follow_links(false)
+        {
+            let file = entry.map_err(|e| AppError::inner(e.to_string()))?;
+            if !file.file_type().is_file() {
+                continue;
+            }
+            let rel = file
+                .path()
+                .strip_prefix(root)
+                .map_err(|_| AppError::param("文件不在原版本内"))?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if !export::allowed(&rel, mods, &options) {
+                continue;
+            }
+            let path = normal_path(dest, &rel)?;
+            if let Some(parent) = path.parent() {
+                util::ensure_dir(parent)?;
+            }
+            fs::copy(file.path(), path)?;
+        }
+    }
+    Ok(())
+}
+
+async fn install_prepared(
+    app: &AppHandle,
+    pack: Manifest,
+    requested: Option<String>,
+    defer_assets: bool,
+    optional: Option<Vec<String>>,
+) -> AppResult<String> {
     let title = requested
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(&pack.title);
-    let _lock = version::INSTALL_LOCK.lock().await;
     let msg = format!(
         "准备 {} · Minecraft {} / {} {}",
         title, pack.mc, pack.loader, pack.version
@@ -665,6 +719,36 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("xml-pack-test-{}", Uuid::new_v4()));
         fs::create_dir(&dir).unwrap();
         Scratch(dir)
+    }
+
+    #[test]
+    fn loader_copy_keeps_source_and_obeys_choices() {
+        let root = work();
+        let from = root.0.join("from");
+        let to = root.0.join("to");
+        for name in [
+            "resourcepacks/a.zip",
+            "mods/b.jar",
+            "config/test.toml",
+            "config/accounts.json",
+            "saves/c/level.dat",
+            "saves/c/session.lock",
+        ] {
+            let file = from.join(name);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, b"data").unwrap();
+        }
+        copy_for_loader(&from, &to, false, false).unwrap();
+        assert!(to.join("resourcepacks/a.zip").is_file());
+        assert!(
+            !to.join("mods").exists() && !to.join("saves").exists() && !to.join("config").exists()
+        );
+        copy_for_loader(&from, &to, true, true).unwrap();
+        assert!(to.join("saves/c/level.dat").is_file() && to.join("mods/b.jar").is_file());
+        assert!(to.join("config/test.toml").is_file() && from.join("mods/b.jar").is_file());
+        assert!(
+            !to.join("config/accounts.json").exists() && !to.join("saves/c/session.lock").exists()
+        );
     }
 
     #[test]
@@ -826,5 +910,196 @@ mod tests {
         fs::write(&file, b"second").unwrap();
         assert!(save_copy(&file, &dest).is_err());
         assert_eq!(fs::read(dest.join("demo.mrpack")).unwrap(), b"first");
+    }
+
+    fn pack_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut writer = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (filename, bytes) in files {
+            writer
+                .start_file(*filename, SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(bytes).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn wrapped_archives_copy_only_the_inner_pack() {
+        let data = pack_zip(&[
+            ("modrinth.index.json", br#"{"name":"Sample","dependencies":{"minecraft":"1.20.1"},"files":[{"path":"mods/x.jar","env":{"client":"optional"}}]}"#),
+            ("overrides/config/mod.cfg", b"game"),
+        ]);
+        for wrapped in ["modpack.zip", "client/modpack.mrpack"] {
+            let tmp = work();
+            let file = tmp.0.join("client.zip");
+            let outer = pack_zip(&[
+                (wrapped, &data),
+                ("client/Launcher.exe", b"ignore"),
+                ("launcher_accounts.json", b"ignore"),
+            ]);
+            fs::write(&file, &outer).unwrap();
+            let preview = unpack(&file, &tmp.0.join("preview"), true).unwrap();
+            assert_eq!(preview.title, "Sample");
+            assert_eq!(preview.mr.len(), 1);
+            assert!(!preview.folders[0].exists());
+            let target = tmp.0.join("expanded");
+            let pack = extract(&file, &target).unwrap();
+            assert_eq!(
+                fs::read(pack.folders[0].join("config/mod.cfg")).unwrap(),
+                b"game"
+            );
+            assert!(!target.join("client").exists());
+            assert!(!target.join("launcher_accounts.json").exists());
+            fs::write(&file, pack_zip(&[("modpack.zip", &outer)])).unwrap();
+            assert!(unpack(&file, &tmp.0.join("deep"), true).is_err());
+            fs::write(
+                &file,
+                pack_zip(&[("modpack.zip", &data), ("modpack.mrpack", &data)]),
+            )
+            .unwrap();
+            assert!(unpack(&file, &tmp.0.join("ambiguous"), true).is_err());
+        }
+    }
+
+    #[test]
+    fn ordinary_client_rebuilds_runtime_and_keeps_only_allowed_data() {
+        let tmp = work();
+        let file = tmp.0.join("游戏.zip");
+        fs::write(&file, pack_zip(&[
+            ("包/.minecraft/versions/1.20.1/1.20.1.json", br#"{"id":"1.20.1"}"#),
+            ("包/.minecraft/versions/示例/示例.json", br#"{"id":"pack","inheritsFrom":"1.20.1","libraries":[{"name":"net.fabricmc:fabric-loader:0.16.7"}],"arguments":{"jvm":["ignore"]}}"#),
+            ("包/.minecraft/versions/示例/示例.jar", b"skip"),
+            ("包/.minecraft/versions/示例/PCL/Setup.ini", b"skip"),
+            ("包/.minecraft/launcher_accounts.json", b"skip"),
+            ("包/.minecraft/versions/示例/config/account.json", b"skip"),
+            ("包/.minecraft/versions/示例/config/render.json", b"{}"),
+            ("包/.minecraft/versions/示例/mods/mod.jar", b"keep"),
+            ("包/.minecraft/versions/示例/mods/start.cmd", b"skip"),
+            ("包/.minecraft/versions/示例/mods/extra.jar.disabled", b"keep"),
+            ("包/.minecraft/mods/other.jar", b"skip"),
+            ("包/.minecraft/resourcepacks/test.zip", b"keep"),
+            ("包/.minecraft/shaderpacks/example.zip", b"keep"),
+            ("包/.minecraft/saves/世界/level.dat", b"keep"),
+            ("包/.minecraft/saves/世界/bad.ps1", b"skip"),
+        ])).unwrap();
+        let preview = tmp.0.join("preview");
+        let info = unpack(&file, &preview, true).unwrap();
+        assert!(!preview.exists());
+        assert_eq!(info.title, "示例");
+        assert_eq!(info.mc, "1.20.1");
+        assert_eq!(info.loader, "fabric");
+        assert_eq!(info.version, "0.16.7");
+        let expanded = tmp.0.join("expanded");
+        let pack = extract(&file, &expanded).unwrap();
+        assert_eq!(pack.title, info.title);
+        assert!(!expanded.join("包").exists());
+        let data = &pack.folders[0];
+        assert_eq!(fs::read(data.join("config/render.json")).unwrap(), b"{}");
+        for p in [
+            "mods/mod.jar",
+            "mods/extra.jar.disabled",
+            "resourcepacks/test.zip",
+            "shaderpacks/example.zip",
+            "saves/世界/level.dat",
+        ] {
+            assert_eq!(fs::read(data.join(p)).unwrap(), b"keep");
+        }
+        for p in [
+            "示例.json",
+            "示例.jar",
+            "PCL/Setup.ini",
+            "launcher_accounts.json",
+            "config/account.json",
+            "mods/start.cmd",
+            "mods/other.jar",
+            "saves/世界/bad.ps1",
+        ] {
+            assert!(!data.join(p).exists(), "{p}");
+        }
+    }
+
+    #[test]
+    fn ordinary_client_detects_common_loaders_and_rejects_ambiguous_profiles() {
+        let tmp = work();
+        let file = tmp.0.join("client.zip");
+        for (profile, mc, loader, version) in [
+            (
+                json!({"id":"1.21.1","mainClass":"net.minecraft.client.main.Main"}),
+                "1.21.1",
+                "vanilla",
+                "",
+            ),
+            (
+                json!({"id":"pack","clientVersion":"1.20.1","libraries":[{"name":"net.minecraftforge:forge:1.20.1-47.2.0:client"}]}),
+                "1.20.1",
+                "forge",
+                "47.2.0",
+            ),
+            (
+                json!({"id":"fabric-loader-0.17.2-1.21.4"}),
+                "1.21.4",
+                "fabric",
+                "0.17.2",
+            ),
+            (
+                json!({"id":"1.20.1-Forge_47.2.1"}),
+                "1.20.1",
+                "forge",
+                "47.2.1",
+            ),
+            (
+                json!({"id":"pack","inheritsFrom":"1.20.1","libraries":[{"name":"org.quiltmc:quilt-loader:0.26.0"}]}),
+                "1.20.1",
+                "quilt",
+                "0.26.0",
+            ),
+            (
+                json!({"id":"neo","arguments":{"game":["--fml.mcVersion","1.21.1","--fml.neoForgeVersion","21.1.22"]}}),
+                "1.21.1",
+                "neoforge",
+                "21.1.22",
+            ),
+            (
+                json!({"id":"neo","libraries":[{"name":"net.neoforged:forge:1.20.1-47.1.66"}]}),
+                "1.20.1",
+                "neoforge",
+                "47.1.66",
+            ),
+        ] {
+            fs::write(
+                &file,
+                pack_zip(&[("versions/a/a.json", profile.to_string().as_bytes())]),
+            )
+            .unwrap();
+            let p = unpack(&file, &tmp.0, true).unwrap();
+            assert_eq!(
+                (p.mc.as_str(), p.loader.as_str(), p.version.as_str()),
+                (mc, loader, version)
+            );
+        }
+        for profile in [
+            json!({"id":"unknown"}),
+            json!({"id":"1.20.1","mainClass":"unsupported.loader"}),
+            json!({"id":"1.20.1","loader":"fabric","loaderVersion":"../../bad"}),
+            json!({"id":"1.20.1","loader":"liteloader"}),
+            json!({"clientVersion":"1.21.1","inheritsFrom":"1.20.1"}),
+            json!({"id":"1.20.1","libraries":[{"name":"net.fabricmc:fabric-loader:0.16.7"},{"name":"org.quiltmc:quilt-loader:0.24.0"}]}),
+        ] {
+            fs::write(
+                &file,
+                pack_zip(&[("versions/a/a.json", profile.to_string().as_bytes())]),
+            )
+            .unwrap();
+            assert!(unpack(&file, &tmp.0, true).is_err());
+        }
+        let version = br#"{"id":"1.20.1"}"#;
+        for extra in ["versions/b/b.json", "../bad", "mods/../../bad"] {
+            fs::write(
+                &file,
+                pack_zip(&[("versions/a/a.json", version), (extra, version)]),
+            )
+            .unwrap();
+            assert!(unpack(&file, &tmp.0, true).is_err());
+        }
     }
 }

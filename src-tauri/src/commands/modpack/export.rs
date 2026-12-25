@@ -15,10 +15,10 @@ pub struct ExportOptions {
     name: String,
     revision: String,
     mods: bool,
-    disabled: bool,
+    pub(super) disabled: bool,
     resources: bool,
     shaders: bool,
-    worlds: bool,
+    pub(super) worlds: bool,
     screenshots: bool,
     schematics: bool,
     game_options: bool,
@@ -41,7 +41,7 @@ impl Default for ExportOptions {
     }
 }
 
-fn allowed(name: &str, config: bool, choices: &ExportOptions) -> bool {
+pub(super) fn allowed(name: &str, config: bool, choices: &ExportOptions) -> bool {
     let n = name.to_ascii_lowercase();
     let Some((folder, file)) = n.split_once('/') else {
         return false;

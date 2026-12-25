@@ -711,7 +711,7 @@ async fn download_once(
     while let Some(chunk) = stream.next().await {
         let bytes = chunk.map_err(|e| AppError::api(format!("下载中断: {}", e)))?;
         written += bytes.len() as u64;
-        crate::commands::transfers::received(bytes.len());
+        crate::commands::transfers::received(bytes.len()).await;
         file.write_all(&bytes)?;
     }
     file.flush()?;
@@ -933,7 +933,7 @@ async fn aria2_download(exe: &Path, urls: &[String], t: &DlTask) -> AppResult<()
     Ok(())
 }
 
-async fn download_task(client: &reqwest::Client, t: &DlTask) -> AppResult<()> {
+async fn download_task(client: &reqwest::Client, t: &DlTask, aria2: Option<&Path>) -> AppResult<()> {
     // 已存在且校验通过的大文件直接跳过，避免重复启动 aria2
     if file_matches(&t.dest, t.sha1.as_deref()) {
         return Ok(());
@@ -944,18 +944,16 @@ async fn download_task(client: &reqwest::Client, t: &DlTask) -> AppResult<()> {
     }
 
     // 大文件优先用 aria2 多线程；未找到 aria2 或失败时自动回退内置下载器
-    if should_use_aria2(t) {
-        if let Some(exe) = aria2_path() {
-            match aria2_download(&exe, &urls, t).await {
-                Ok(_) => return Ok(()),
-                Err(e) => {
-                    append_log(
-                        "WARN",
-                        &format!("aria2 下载失败，回退内置下载器: {} ({})", t.name, e.msg),
-                    );
-                    let _ = fs::remove_file(&t.dest);
-                    let _ = fs::remove_file(PathBuf::from(format!("{}.aria2", t.dest.display())));
-                }
+    if let Some(exe) = aria2 {
+        match aria2_download(exe, &urls, t).await {
+            Ok(_) => return Ok(()),
+            Err(e) => {
+                append_log(
+                    "WARN",
+                    &format!("aria2 下载失败，回退内置下载器: {} ({})", t.name, e.msg),
+                );
+                let _ = fs::remove_file(&t.dest);
+                let _ = fs::remove_file(PathBuf::from(format!("{}.aria2", t.dest.display())));
             }
         }
     }
@@ -1011,13 +1009,26 @@ async fn download_many_inner(
     if total == 0 {
         return Ok(());
     }
+    let settings = load_settings();
+    let concurrency = crate::commands::transfers::concurrency(concurrency, settings.download_concurrency);
+    let limit_kib = settings.download_limit_kib;
+    // A shared speed budget cannot be enforced across independent aria2 processes.
+    // Capture the engine once so the cancellation policy always matches the actual download.
+    let aria2 = if limit_kib == 0 && tasks.iter().any(should_use_aria2) {
+        aria2_path()
+    } else {
+        None
+    };
+    // A user-selected slow transfer may exceed 15 minutes. Keep connection and
+    // read timeouts for stalled networks without counting our own throttling.
+    let mut builder = reqwest::Client::builder();
+    if limit_kib == 0 {
+        builder = builder.timeout(Duration::from_secs(900));
+    }
     let client = Arc::new(
-        reqwest::Client::builder()
-            // 连接/无数据 4 秒即判定官方源不可用，随后自动切换镜像。
-            // 总超时保持较长，避免大文件被整体超时打断。
+        builder
             .connect_timeout(Duration::from_secs(4))
             .read_timeout(Duration::from_secs(4))
-            .timeout(Duration::from_secs(900))
             .pool_max_idle_per_host(64)
             .tcp_nodelay(true)
             .user_agent(USER_AGENT)
@@ -1027,20 +1038,22 @@ async fn download_many_inner(
     let done = Arc::new(AtomicUsize::new(0));
     let stage_name = stage.to_string();
 
-    let batch = crate::commands::transfers::Batch::start();
-    let has_external = tasks.iter().any(should_use_aria2) && aria2_path().is_some();
+    let batch = crate::commands::transfers::Batch::start(limit_kib);
+    let has_external = aria2.is_some();
     let handle = &batch;
     let work = futures_util::stream::iter(tasks.into_iter().map(|t| {
         let client = client.clone();
         let done = done.clone();
         let app = app.clone();
         let stage_name = stage_name.clone();
+        let engine = aria2.as_deref().filter(|_| should_use_aria2(&t));
         async move {
-            let r = handle.run(has_external && should_use_aria2(&t), download_task(&client, &t)).await;
+            let r = handle.run(engine.is_some(), download_task(&client, &t, engine)).await;
             if r.is_err() { return r; }
             let d = done.fetch_add(1, Ordering::SeqCst) + 1;
             // Limit UI work when thousands of small cached files finish together.
             if d != 1 && d != total && !d.is_multiple_of((total / 240).max(1)) { return r; }
+            crate::commands::launch::track_files(d);
             if let Some(h) = app {
                 let _ = h.emit(
                     "download-progress",
@@ -1055,7 +1068,7 @@ async fn download_many_inner(
             r
         }
     }))
-    .buffer_unordered(concurrency.clamp(1, 64))
+    .buffer_unordered(concurrency)
     .collect::<Vec<AppResult<()>>>();
     let results = batch.report(app.as_ref(),stage,total,has_external,work).await;
 
@@ -1068,7 +1081,7 @@ async fn download_many_inner(
         }
     }
     if let Some(e) = first_error {
-        if emit_error {
+        if emit_error && !crate::commands::launch::is_cancelled() {
             if let Some(h) = app {
                 let _ = h.emit(
                     "download-state",

@@ -9,6 +9,8 @@ use tauri::AppHandle;
 use uuid::Uuid;
 use walkdir::WalkDir;
 
+pub mod optifabric;
+
 fn leaf(name: &str) -> bool {
     !name.is_empty()
         && !name.ends_with(['.', ' '])
@@ -52,6 +54,51 @@ fn copy_new(source: &Path, dest: &Path) -> AppResult<()> {
     Ok(())
 }
 
+fn is_pack_entry(key: &str) -> bool {
+    if key.split('/').any(|part| part == "__macosx") {
+        return false;
+    }
+    let mut parts = key.rsplit('/');
+    let name = parts.next().unwrap_or("");
+    if matches!(
+        name,
+        "manifest.json"
+            | "modrinth.index.json"
+            | "mmc-pack.json"
+            | "mcbbs.packmeta"
+            | "modpack.json"
+            | "modpack.zip"
+            | "modpack.mrpack"
+    ) {
+        return parts.count() <= 1;
+    }
+    let Some(id) = name.strip_suffix(".json") else {
+        return false;
+    };
+    !id.is_empty() && parts.next() == Some(id) && parts.next() == Some("versions")
+}
+
+#[test]
+fn drag_and_drop_recognizes_nested_packs_and_clients() {
+    for path in [
+        "modpack.zip",
+        "example/modpack.mrpack",
+        "versions/1.18/1.18.json",
+        "example/.minecraft/versions/test/test.json",
+    ] {
+        assert!(is_pack_entry(path), "{path}");
+    }
+    for path in [
+        "assets/versions/game/other.json",
+        "assets/extras/modpack.zip",
+        "__macosx/manifest.json",
+        "versions/game.json",
+        "pack.mcmeta",
+    ] {
+        assert!(!is_pack_entry(path), "{path}");
+    }
+}
+
 fn classify(source: &Path) -> AppResult<&'static str> {
     let name = source.file_name().and_then(|s| s.to_str()).unwrap_or("");
     if !source.is_file() || !leaf(name) {
@@ -73,15 +120,7 @@ fn classify(source: &Path) -> AppResult<&'static str> {
             .trim_start_matches("./")
             .replace('\\', "/")
             .to_ascii_lowercase();
-        if matches!(
-            key.rsplit('/').next().unwrap_or(""),
-            "manifest.json"
-                | "modrinth.index.json"
-                | "mmc-pack.json"
-                | "mcbbs.packmeta"
-                | "modpack.json"
-        ) && key.matches('/').count() < 2
-        {
+        if is_pack_entry(&key) {
             return Ok("modpack");
         }
         resources |= key.starts_with("assets/");
@@ -314,7 +353,9 @@ pub async fn update_mod(
             return Err(AppError::param("Mod 或更新版本无效"));
         }
         let dir = writable(&version)?;
-        if profile::read(&version).disable_mod_updates{return Err(AppError::param("此版本已关闭 Mod 更新"));}
+        if profile::read(&version).disable_mod_updates {
+            return Err(AppError::param("此版本已关闭 Mod 更新"));
+        }
         let source = dir.join("mods").join(&file);
         let hash = util::sha1_file(&source)
             .filter(|s| s == &expected)

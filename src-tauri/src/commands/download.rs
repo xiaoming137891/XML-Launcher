@@ -674,7 +674,7 @@ pub struct InstallOutcome {
     pub warnings: Vec<String>,
 }
 
-async fn download_project_file(
+pub(super) async fn download_project_file(
     app: Option<&AppHandle>,
     pv: &ProjectVersion,
     dir: &Path,

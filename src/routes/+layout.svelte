@@ -13,6 +13,7 @@
   import { call, CMD, fmtSize } from '$lib/api';
   import { startUpdates, updates } from '$lib/stores/updates.svelte';
   import { startGameUpdates } from '$lib/gameUpdates';
+  import { loadHome } from '$lib/stores/home';
   import { APP_NAME } from '$lib/version';
   import type { AccountsPayload, GameState, Settings } from '$lib/types';
   import { settings, accounts, versions, currentVersion, gameState } from '$lib/stores/account';
@@ -129,7 +130,7 @@
     changes.observe(root, { attributes: true, attributeFilter: ['data-ui-enabled','data-ui-mode'] });
     dark.addEventListener('change', syncScheme);
     syncScheme();
-    void bootstrap().finally(() => {
+    void Promise.all([bootstrap(), loadHome()]).finally(() => {
       loading = false;
       void startUpdates();
       startGameUpdates();
