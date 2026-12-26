@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import Confirm from '$lib/components/Confirm.svelte';
   import { slideSwitch } from '$lib/fluid-controls';
   import { selection as slideSelection } from '$lib/selection';
@@ -701,14 +702,14 @@
               <div class="account-name">未选择账号</div>
               <div class="account-kind">请先添加并选择一个账号</div>
             </div>
-            <button class="btn btn-secondary btn-sm" onclick={() => goto('/settings?tab=account')}>去设置</button>
+            <button use:glassButton class="btn btn-secondary btn-sm" onclick={() => goto('/settings?tab=account')}>去设置</button>
           {/if}
         </div>
         {#if accountSkin?.message}
           <p class="notice" role="status">{accountSkin.message}</p>
         {/if}
         <div class="apply-row">
-          <button class="btn btn-primary btn-sm" onclick={applyToAccount} disabled={applying || !canApply}>
+          <button use:glassButton={'tinted'} class="btn btn-primary btn-sm" onclick={applyToAccount} disabled={applying || !canApply}>
             {applying ? '应用中…' : '应用到当前账号'}
           </button>
           <SmallAction label={refreshing ? '刷新中…' : '刷新皮肤缓存'} icon="refresh"
@@ -770,14 +771,14 @@
               <span class="chip">{model === 'slim' ? '纤细手臂' : '粗手臂'}</span>
             </div>
             <div class="library-action-row">
-              <button
+              <button use:glassButton
                 class="btn btn-secondary btn-sm"
                 onclick={() => useLibraryItem(selectedItem!)}
                 disabled={applying || !account}
               >
                 使用
               </button>
-              <button
+              <button use:glassButton
                 class="btn btn-secondary btn-sm"
                 onclick={() => copyLibraryItem(selectedItem!)}
                 disabled={savingLibrary}
@@ -802,7 +803,7 @@
                   aria-label="皮肤名称"
                   onkeydown={(e) => e.key === 'Enter' && !e.isComposing && !e.repeat && renameSelectedSkin()}
                 />
-                <button class="btn btn-secondary btn-sm" onclick={renameSelectedSkin}>重命名</button>
+                <button use:glassButton class="btn btn-secondary btn-sm" onclick={renameSelectedSkin}>重命名</button>
                 <button class="btn btn-text btn-sm remove" onclick={() => deleteItem = {kind:'skin', file:selectedSkinFile, name:renameValue || selectedSkinFile}}><NavIcon name="delete" size={13} />删除</button>
               </div>
             {/if}
@@ -845,7 +846,7 @@
             <div class="cape-empty">无披风</div>
           {/if}
           <div class="cape-actions">
-            <button class="btn btn-secondary btn-sm" onclick={pickCapeFile}>导入披风 PNG</button>
+            <button use:glassButton class="btn btn-secondary btn-sm" onclick={pickCapeFile}>导入披风 PNG</button>
             {#if cape}
               <button class="btn btn-text btn-sm" onclick={removeCape}>移除披风</button>
             {/if}

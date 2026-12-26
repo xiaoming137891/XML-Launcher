@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import NavIcon from '$lib/components/NavIcon.svelte';
@@ -47,7 +48,7 @@
     </MyCard>
   {:else}
     <MyCard title="没有找到相关问题">
-      <button class="btn btn-secondary" onclick={()=>{query=''; search.focus();}}>查看全部帮助</button>
+      <button use:glassButton class="btn btn-secondary" onclick={()=>{query=''; search.focus();}}>查看全部帮助</button>
     </MyCard>
   {/each}
 </section>

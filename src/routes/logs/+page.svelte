@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import Confirm from '$lib/components/Confirm.svelte';
   import { slideSwitch } from '$lib/fluid-controls';
   import { selection as slideSelection } from '$lib/selection';
@@ -249,15 +250,15 @@
       {/if}
       <div class="log-actions">
         {#if tab === 'game' || tab === 'crash'}
-          <button class="btn btn-secondary btn-sm" onclick={analyze} aria-haspopup="dialog"
+          <button use:glassButton class="btn btn-secondary btn-sm" onclick={analyze} aria-haspopup="dialog"
             disabled={loading || !!error || (tab === 'crash' ? !crashText.trim() : !lines.length || (lines.length === 1 && lines[0].text.startsWith('暂无日志内容（')))}>
             分析崩溃
           </button>
         {/if}
-        <button class="btn-icon" title="刷新" aria-label="刷新" onclick={() => load()} disabled={loading}>
+        <button use:glassButton class="btn-icon" title="刷新" aria-label="刷新" onclick={() => load()} disabled={loading}>
           <NavIcon name="refresh" size={16} />
         </button>
-        <button class="btn-icon" title="复制" aria-label="复制" onclick={copy}>
+        <button use:glassButton class="btn-icon" title="复制" aria-label="复制" onclick={copy}>
           <NavIcon name="copy" size={16} />
         </button>
         {#if tab === 'launcher' || tab === 'network'}
@@ -274,7 +275,7 @@
       {:else if error}
         <div class="empty-state">
           <div class="error-text" role="alert">{error}</div>
-          <button class="btn btn-secondary" onclick={() => load()}>重试</button>
+          <button use:glassButton class="btn btn-secondary" onclick={() => load()}>重试</button>
         </div>
       {:else if !lines.length}
         <div class="empty-state" role="status">当前没有日志记录</div>
@@ -296,13 +297,13 @@
     {:else if error}
       <div class="empty-state">
         <div class="error-text" role="alert">{error}</div>
-        <button class="btn btn-secondary" onclick={() => load()}>重试</button>
+        <button use:glassButton class="btn btn-secondary" onclick={() => load()}>重试</button>
       </div>
     {:else if crashReports.length === 0}
       <div class="empty-state">
         <div class="empty-icon"><NavIcon name="check" size={28} /></div>
         <div>该版本暂无崩溃报告</div>
-        <button class="btn btn-secondary" onclick={openGameLog}>查看游戏日志</button>
+        <button use:glassButton class="btn btn-secondary" onclick={openGameLog}>查看游戏日志</button>
       </div>
     {:else}
       <div class="toolbar">
@@ -343,11 +344,11 @@
   {/if}
   {#snippet footer()}
     {#if tab === 'crash'}
-      <button class="btn btn-secondary" onclick={openGameLog}>查看游戏日志</button>
+      <button use:glassButton class="btn btn-secondary" onclick={openGameLog}>查看游戏日志</button>
     {:else}
-      <button class="btn btn-secondary" onclick={() => { analysisOpen = false; changeTab('crash'); }}>查看崩溃报告</button>
+      <button use:glassButton class="btn btn-secondary" onclick={() => { analysisOpen = false; changeTab('crash'); }}>查看崩溃报告</button>
     {/if}
-    <button class="btn btn-primary" onclick={() => (analysisOpen = false)}>完成</button>
+    <button use:glassButton={'tinted'} class="btn btn-primary" onclick={() => (analysisOpen = false)}>完成</button>
   {/snippet}
 </Modal>
 
@@ -384,7 +385,7 @@
   .version { width: 160px; max-width: 100%; }
   .check { display: flex; align-items: center; gap: 5px; font-size: var(--fs-label); }
   .label { font-size: var(--fs-caption); color: var(--text-dim); }
-  .log-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  .log-actions { display: flex; align-items: center; gap: var(--space-sm); margin-left: auto; }
   .analysis-source { color: var(--text); font-weight: 600; }
   .analysis-note { font-size: var(--fs-label); line-height: var(--lh-body); color: var(--muted); margin: 4px 0; }
   .analysis-summary { margin: var(--space-md) 0 0; }

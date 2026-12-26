@@ -42,7 +42,7 @@
       </button>
     {/each}
   </nav>
-  <section class="pcl-pane" bind:this={pane} aria-label={selected.label} use:navigatePane={[0, tabs.indexOf(selected)]}>
+  <section class="pcl-pane" data-glass-scroll bind:this={pane} aria-label={selected.label} use:navigatePane={[0, tabs.indexOf(selected)]}>
     <selected.panel />
   </section>
 </div>

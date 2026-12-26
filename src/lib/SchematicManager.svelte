@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import Confirm from '$lib/components/Confirm.svelte';
   import NavIcon from '$lib/components/NavIcon.svelte';
   import { onMount, tick } from 'svelte';
@@ -502,11 +503,11 @@
         <h2>投影文件</h2>
         <span class="truncate">{entries.length} 个文件 · {folderCount} 个文件夹</span>
       </div>
-      <button class="btn-icon" onclick={() => refresh(true)} disabled={loading || busy || previewLoading}
+      <button use:glassButton class="btn-icon" onclick={() => refresh(true)} disabled={loading || busy || previewLoading}
         title="刷新投影文件和方块贴图" aria-label="刷新">
         <NavIcon name="refresh" size={15} />
       </button>
-      <button class="btn-icon" onclick={openFolder} title="打开文件夹" aria-label="打开文件夹">
+      <button use:glassButton class="btn-icon" onclick={openFolder} title="打开文件夹" aria-label="打开文件夹">
         <NavIcon name="folder" size={16} />
       </button>
     </header>
@@ -523,7 +524,7 @@
           {filter ? '没有匹配的投影文件' : '没有找到支持的投影文件'}
         </div>
         <div class="empty-formats">.litematic · .schem · .schematic · .schematica · .nbt</div>
-        <button class="btn btn-secondary btn-sm" onclick={openFolder}>打开 schematics 文件夹</button>
+        <button use:glassButton class="btn btn-secondary btn-sm" onclick={openFolder}>打开 schematics 文件夹</button>
       </div>
     {:else}
       <div class="tree" role="tree" aria-label="投影目录">
@@ -744,7 +745,7 @@
   <p class="error-text">{errorMessage}</p>
   <p class="tip">文件可能已损坏、格式不兼容或使用了暂不支持的 NBT 结构。其他投影文件不受影响。</p>
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (errorOpen = false)}>知道了</button>
+    <button use:glassButton class="btn btn-secondary" onclick={() => (errorOpen = false)}>知道了</button>
   {/snippet}
 </Modal>
 
@@ -759,8 +760,8 @@
     onkeydown={(e) => e.key === 'Enter' && !e.isComposing && doRename()}
   />
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (renameOpen = false)}>取消</button>
-    <button class="btn btn-primary" onclick={doRename} disabled={busy}>{busy ? '处理中…' : '确认重命名'}</button>
+    <button use:glassButton class="btn btn-secondary" onclick={() => (renameOpen = false)}>取消</button>
+    <button use:glassButton={'tinted'} class="btn btn-primary" onclick={doRename} disabled={busy}>{busy ? '处理中…' : '确认重命名'}</button>
   {/snippet}
 </Modal>
 
@@ -790,6 +791,7 @@
     overflow: auto;
   }
   .panel-head { display: flex; align-items: center; gap: 3px; }
+  .file-panel .panel-head { gap: var(--space-sm); }
   .panel-head button { flex: none; }
   .panel-title { flex: 1; min-width: 0; }
   .panel-title h2 { margin: 0; font-size: var(--fs-body); line-height: var(--lh-heading); font-weight: 600; }

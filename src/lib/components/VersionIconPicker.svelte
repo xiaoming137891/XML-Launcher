@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import Modal from './Modal.svelte';
   import VersionIcon from './VersionIcon.svelte';
   import { open } from '@tauri-apps/plugin-dialog';
@@ -68,8 +69,8 @@
   {#snippet footer()}
     <span class="foot-note">修改后立即生效</span>
     <button class="btn btn-text" onclick={() => apply(null)} disabled={busy || !version}>恢复默认</button>
-    <button class="btn btn-secondary" onclick={onClose} disabled={busy}>取消</button>
-    <button class="btn btn-primary" onclick={choose} disabled={busy || !version}>
+    <button use:glassButton class="btn btn-secondary" onclick={onClose} disabled={busy}>取消</button>
+    <button use:glassButton={'tinted'} class="btn btn-primary" onclick={choose} disabled={busy || !version}>
       {busy ? '处理中…' : '选择图片'}
     </button>
   {/snippet}

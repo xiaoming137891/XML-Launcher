@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { onMount } from 'svelte';
   import { arrowFocus } from '$lib/motion';
   import MyCard from '$lib/components/MyCard.svelte';
@@ -123,10 +124,10 @@
 <div class="stack">
   <MyCard title="Java 运行时" subtitle="启动游戏和安装 Forge/NeoForge 都会使用此 Java">
     {#snippet actions()}
-      <button class="btn btn-secondary btn-sm" onclick={ensureJava} disabled={downloading || scanning || !currentGameVersion}>
+      <button use:glassButton class="btn btn-secondary btn-sm" onclick={ensureJava} disabled={downloading || scanning || !currentGameVersion}>
         {downloading ? '准备 Java…' : `自动安装 Java ${recommended || ''}`}
       </button>
-      <button class="btn btn-secondary btn-sm" onclick={scan} disabled={scanning || downloading}>
+      <button use:glassButton class="btn btn-secondary btn-sm" onclick={scan} disabled={scanning || downloading}>
         {scanning ? '扫描中…' : '重新扫描'}
       </button>
     {/snippet}
@@ -137,7 +138,7 @@
       <div class="empty">
         <div class="empty-title">没有检测到 Java</div>
         <div class="empty-sub">请安装 Java 17/21，或手动选择 java.exe。对应版本推荐 Java {recommended || '—'}。</div>
-        <button class="btn btn-secondary" onclick={browse}>手动选择</button>
+        <button use:glassButton class="btn btn-secondary" onclick={browse}>手动选择</button>
       </div>
     {:else}
       <div class="java-list" use:arrowFocus={'vertical'}>
@@ -167,10 +168,10 @@
     <div class="manual-row">
       <input class="input grow" aria-label="Java 可执行文件路径" value={selectedPath}
         oninput={(e) => editPath(e.currentTarget.value)} placeholder="自动选择（留空）或输入 java.exe 绝对路径" />
-      <button class="btn btn-secondary" onclick={browse}>浏览…</button>
+      <button use:glassButton class="btn btn-secondary" onclick={browse}>浏览…</button>
     </div>
     <div class="actions">
-      <button class="btn btn-primary" onclick={save} disabled={saving || !$settings}>{saving ? '保存中…' : '保存 Java 设置'}</button>
+      <button use:glassButton={'tinted'} class="btn btn-primary" onclick={save} disabled={saving || !$settings}>{saving ? '保存中…' : '保存 Java 设置'}</button>
       <button class="btn btn-text" onclick={() => editPath('')}>恢复自动选择</button>
     </div>
     <p class="tip">

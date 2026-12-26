@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { get } from 'svelte/store';
   import { call, CMD } from '$lib/api';
   import { slideSwitch } from '$lib/fluid-controls';
@@ -62,7 +63,7 @@
   }
 </script>
 
-<button class="btn btn-secondary" disabled={disabled || busy} onclick={() => {
+<button use:glassButton class="btn btn-secondary" disabled={disabled || busy} onclick={() => {
   name = target.name.slice(0, 70) + ' 副本';
   worlds = false;
   open = true;
@@ -100,8 +101,8 @@
     {/if}
   </div>
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => { open = false; request++; }}>取消</button>
-    <button class="btn btn-primary" disabled={disabled || busy || pending || !name.trim() || (kind !== 'vanilla' && !release)} onclick={create}>创建副本</button>
+    <button use:glassButton class="btn btn-secondary" onclick={() => { open = false; request++; }}>取消</button>
+    <button use:glassButton={'tinted'} class="btn btn-primary" disabled={disabled || busy || pending || !name.trim() || (kind !== 'vanilla' && !release)} onclick={create}>创建副本</button>
   {/snippet}
 </Modal>
 

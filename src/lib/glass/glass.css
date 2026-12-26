@@ -19,7 +19,7 @@
   background: transparent;
 }
 [data-xml-glass] :where(svg, canvas) { display: block; }
-[data-xml-glass]:is([data-xml-glass="tools"], [data-xml-glass="action"]) { display: flex; }
+[data-xml-glass="tools"] { display: flex; }
 [data-xml-glass] :where([hidden]:not([hidden="until-found"])) { display: none !important; }
 [data-xml-glass] {
   @tailwind utilities source(none);

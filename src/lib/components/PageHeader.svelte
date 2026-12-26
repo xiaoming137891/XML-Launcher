@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { goto } from '$app/navigation';
   import type { Snippet } from 'svelte';
 
@@ -18,7 +19,7 @@
 
 <header class="ph">
   {#if showBack}
-    <button class="btn-icon back" title="返回" onclick={back} aria-label="返回">
+    <button use:glassButton class="btn-icon back" title="返回" onclick={back} aria-label="返回">
       <svg width="16" height="16" viewBox="0 0 16 16">
         <path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
       </svg>

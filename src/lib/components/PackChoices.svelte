@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import Modal from './Modal.svelte';
   import { packChoices, resolveChoices } from '$lib/modpacks';
 
@@ -35,8 +36,8 @@
     </div>
   {/if}
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => resolveChoices(null)}>取消</button>
-    <button class="btn btn-primary" onclick={() => resolveChoices($packChoices)}>开始安装</button>
+    <button use:glassButton class="btn btn-secondary" onclick={() => resolveChoices(null)}>取消</button>
+    <button use:glassButton={'tinted'} class="btn btn-primary" onclick={() => resolveChoices($packChoices)}>开始安装</button>
   {/snippet}
 </Modal>
 

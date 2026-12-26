@@ -23,7 +23,7 @@
   import { importPack } from '$lib/modpacks';
   import WorldFiles from './version-setup/WorldFiles.svelte';
 
-  import { watchGlass } from '$lib/stores/glass';
+  import { watchGlass, glassButton } from '$lib/stores/glass';
 
   onMount(watchGlass);
 
@@ -217,8 +217,8 @@
         <div class="update-notes">{updates.latest.notes || '本次更新未附带说明。'}</div>
         <div class="update-meta">GitHub Releases · {fmtSize(updates.latest.size)}</div>
         {#snippet footer()}
-          <button class="btn btn-secondary" onclick={() => (updates.showNotice = false)}>稍后再说</button>
-          <button class="btn btn-primary" onclick={() => {
+          <button use:glassButton class="btn btn-secondary" onclick={() => (updates.showNotice = false)}>稍后再说</button>
+          <button use:glassButton={'tinted'} class="btn btn-primary" onclick={() => {
             updates.showNotice = false;
             void go('/settings?tab=update');
           }}>前往更新</button>

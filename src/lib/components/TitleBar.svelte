@@ -7,7 +7,7 @@
   import { MAIN_ITEMS, back, go, isMorePage } from '$lib/stores/nav';
   import { home } from '$lib/stores/home';
   import { arrowFocus } from '$lib/motion';
-  import { glass } from '$lib/stores/glass';
+  import { glassNavigation as glass, preparingGlass } from '$lib/stores/glass';
   import type { NavProps } from '$lib/glass';
   import NavIcon from './NavIcon.svelte';
 
@@ -64,12 +64,13 @@
     {#if navigation && $glass && visible.length >= 2}
       <div class="glass-nav" use:glassNav={{items: visible, value: active, onChange: navigate}}></div>
     {:else if navigation}
-      <nav use:slideSelection aria-label="主导航" use:arrowFocus={'horizontal'}>
+      <nav class:preparing={$preparingGlass && visible.length >= 2}
+        use:slideSelection aria-label="主导航" use:arrowFocus={'horizontal'}>
         {#each visible as item (item.href)}
           <button class="tab" class:active={active === item.href}
             aria-current={active === item.href ? 'page' : undefined}
             onclick={() => navigate(item.href)}>
-            <span class="glyph" data-icon-slot={item.slot}><NavIcon name={item.icon} size={item.size} /></span>
+            <span class="glyph" data-icon-slot={item.slot}><NavIcon name={item.icon} size={$preparingGlass ? 28 : item.size} /></span>
             {item.title}
           </button>
         {/each}
@@ -112,6 +113,10 @@
   .tab, .wb { color: inherit; justify-content: center; position: relative; }
   .tab { min-height: max(34px, 1.85em); border-radius: var(--radius-sm); gap: 8px; padding: 0 clamp(10px, 1.5vw, 19px); font-weight: 550; }
   .glyph { justify-content: center; width: 16px; }
+  /* Reserve the final tab geometry so late GPU readiness doesn't shift the page. */
+  nav.preparing { height: 62px; gap: 0; padding-inline: 7px; border-radius: 99px; }
+  nav.preparing .tab { flex-direction: column; width: 86px; height: 54px; padding: 0; gap: 1px; font-size: 10px; line-height: 1.2; border-radius: 99px; }
+  nav.preparing .glyph { width: 28px; }
   .tab:hover, .wb:hover { background: var(--title-hover); }
   .tab:active, .wb:active { background: var(--title-press); }
   .tab.active {

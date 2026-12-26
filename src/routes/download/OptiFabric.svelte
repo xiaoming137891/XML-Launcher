@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { open } from '@tauri-apps/plugin-dialog';
   import { onDestroy } from 'svelte';
   import { openUrl } from '@tauri-apps/plugin-opener';
@@ -83,7 +84,7 @@
         </label>
         <p>OptiFabric 还需要 OptiFine。请选择适用于 {mc} 的官方 JAR，或在启动前自行放入 mods。不要与 Sodium 同时启用。</p>
         <div class="actions">
-          <button class="btn btn-secondary" disabled={busy} onclick={pick}>{fileName ? '重新选择' : '选择 OptiFine 文件'}</button>
+          <button use:glassButton class="btn btn-secondary" disabled={busy} onclick={pick}>{fileName ? '重新选择' : '选择 OptiFine 文件'}</button>
           <button class="btn btn-text" onclick={() => openUrl('https://optifine.net/downloads').catch(() => hint('error', '请用浏览器打开 OptiFine 官网'))}>前往官网</button>
           {#if fileName}
             <span>{fileName}</span>

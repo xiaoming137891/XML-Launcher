@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { get } from 'svelte/store';
   import { MAIN_ITEMS } from '$lib/stores/nav';
   import { slideSwitch } from '$lib/fluid-controls';
@@ -81,7 +82,7 @@
         placeholder="https://example.org/news.txt" bind:value={draft.url} /></label>
       <p>设置后，每次打开主页会访问该站点。请使用允许跨域读取的公开 HTTPS 纯文本，不含账号和参数，最大 16 KB。读取失败时显示本地内容。两项都留空即可隐藏公告。</p>
       <div class="choices">
-        <button class="btn btn-secondary" disabled={!changed} type="submit">保存主页和导航</button>
+        <button use:glassButton class="btn btn-secondary" disabled={!changed} type="submit">保存主页和导航</button>
         <button class="btn btn-text" disabled={!changed} type="button" onclick={() => draft = { ...get(home) }}>撤销更改</button>
         <button class="btn btn-text" type="button" onclick={() => draft = defaults()}>填入默认值</button>
       </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton, preparingGlass } from '$lib/stores/glass';
   import { selection as slideSelection } from '$lib/selection';
   import { slideSwitch } from '$lib/fluid-controls';
   import { onDestroy, onMount } from 'svelte';
@@ -481,8 +482,22 @@
         {/each}
       </div>
       {#if browsingCategory === 'glass'}
-        <p class="tip">无需设置背景图片。磨砂主题会显示半透明的导航和浮动面板。</p>
-        {#if !glassSupported}<p class="warn-text" role="status">当前设备不支持背景模糊。配色仍可使用。</p>{/if}
+        {#if prefersSolid}
+          <p class="tip" role="status">系统已要求减少透明度或增强对比度，面板暂时使用实色。</p>
+        {:else if !glassSupported}
+          <p class="tip" role="status">当前设备不支持背景模糊，面板使用实色。</p>
+        {:else if theme.enabled && activeCategory === 'glass'}
+          {@const transparency = Math.round((1 - theme.glass.opacity) * 100)}
+          <label class="transparency">
+            <span>面板透明度</span>
+            <input class="range" type="range" min="0" max="94" step="1"
+              aria-label="面板透明度" aria-valuetext={transparency + '%'} value={transparency}
+              oninput={(e) => updateGlass('opacity', (100 - numberValue(e)) / 100)} />
+            <span class="value">{transparency}%</span>
+          </label>
+        {:else}
+          <p class="tip">选择一款磨砂配色，即可调整侧栏和卡片的透明度。</p>
+        {/if}
       {/if}
       <p class="tip" role="status">
         当前为{currentName} · {resolvedMode === 'light' ? '浅色' : '深色'}。切换配色会保留背景图、图标和字体。
@@ -518,8 +533,10 @@
               已保留开启偏好。为配合系统的透明度和对比度设置，暂时显示实色控件。
             {:else if theme.liquidGlass && theme.enabled && theme.typography.fontSize > 16}
               已保留开启偏好。为保证大字清晰，字号大于 16 px 时暂停玻璃效果。
+            {:else if $preparingGlass}
+              正在准备玻璃效果，可继续使用启动器。
             {:else}
-              为导航和常用操作添加折射效果。关闭可减少显卡占用。
+              为导航、主按钮和工具按钮添加玻璃效果。关闭可减少显卡占用。
             {/if}
           </span>
         </span>
@@ -532,7 +549,7 @@
     <MyCard title="我的模板" subtitle={`${templates.length} / ${api.maxTemplates} · 保存配色、背景、图标和字体`} collapsible collapsed>
       <form class="row" onsubmit={(e) => { e.preventDefault(); saveTemplate(); }}>
         <input class="input grow" aria-label="模板名称" bind:value={templateName} placeholder="模板名称" />
-        <button class="btn btn-secondary" type="submit" disabled={templates.length >= api.maxTemplates}>保存为模板</button>
+        <button use:glassButton class="btn btn-secondary" type="submit" disabled={templates.length >= api.maxTemplates}>保存为模板</button>
       </form>
 
       {#if templates.length === 0}
@@ -559,7 +576,7 @@
 
     <MyCard collapsible collapsed
       title={activeCategory === 'glass' ? '磨砂与边框' : '面板颜色'}
-      subtitle={activeCategory === 'glass' ? '调整浮动提示、下载面板和背景色调' : '调整底色、不透明度和边框'}
+      subtitle={activeCategory === 'glass' ? '调整背景模糊、色调和面板边框' : '调整底色、不透明度和边框'}
     >
       {#if activeCategory === 'glass'}
         <div class="field">
@@ -574,21 +591,6 @@
             aria-valuetext={`${theme.glass.blur} px`}
             value={theme.glass.blur}
             oninput={(e) => updateGlass('blur', numberValue(e))}
-          />
-        </div>
-
-        <div class="field">
-          <div class="field-head"><span>面板透明度</span><span class="value">{pct(theme.glass.opacity)}</span></div>
-          <input
-            class="range"
-            type="range"
-            min="0.06"
-            max="1"
-            step="0.01"
-            aria-label="面板透明度"
-            aria-valuetext={pct(theme.glass.opacity)}
-            value={theme.glass.opacity}
-            oninput={(e) => updateGlass('opacity', numberValue(e))}
           />
         </div>
 
@@ -780,9 +782,9 @@
         onchange={importBackground}
       />
       <div class="row">
-        <button class="btn btn-secondary" onclick={() => bgInput?.click()}>选择背景图片</button>
+        <button use:glassButton class="btn btn-secondary" onclick={() => bgInput?.click()}>选择背景图片</button>
         {#if theme.background.image}
-          <button class="btn btn-secondary" onclick={removeBackground}>移除背景</button>
+          <button use:glassButton class="btn btn-secondary" onclick={removeBackground}>移除背景</button>
         {/if}
       </div>
 
@@ -803,7 +805,8 @@
       {#if theme.background.image}
         <div class="bg-preview" style={`background-image: url("${theme.background.image}")`}></div>
       {:else}
-        <div class="bg-empty">还没有设置背景图片，当前使用纯色背景</div>
+        <div class="bg-empty">{theme.enabled && activeCategory === 'glass' && !prefersSolid && glassSupported
+          ? '当前使用磨砂配色自带的渐变背景' : '当前使用纯色背景'}</div>
       {/if}
 
       <div class="field">
@@ -823,7 +826,7 @@
     </MyCard>
 
     <div class="actions">
-      <button class="btn btn-primary" onclick={saveNow} disabled={saving}>{saving ? '保存中…' : '保存外观设置'}</button>
+      <button use:glassButton={'tinted'} class="btn btn-primary" onclick={saveNow} disabled={saving}>{saving ? '保存中…' : '保存外观设置'}</button>
       <button class="btn btn-text" onclick={() => (confirmReset = true)}>重置外观</button>
     </div>
   </div>
@@ -844,12 +847,6 @@
   .loading { padding: 30px 0; text-align: center; color: var(--text-dim); font-size: var(--fs-label); }
 
   .tip { color: var(--text-dim); font-size: var(--fs-caption); margin: 9px 0 0; line-height: 1.6; }
-  .warn-text {
-    margin: 9px 0 0;
-    font-size: var(--fs-caption);
-    line-height: 1.6;
-    color: var(--warn);
-  }
 
   .field { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
   .field:first-child { margin-top: 0; }
@@ -862,6 +859,17 @@
   }
   .value { color: var(--primary); font-weight: 600; }
   .range { width: 100%; margin-inline: 0; accent-color: var(--primary); }
+  .transparency {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 4ch;
+    gap: var(--space-md);
+    align-items: center;
+    margin-top: var(--space-md);
+    font-size: var(--fs-label);
+  }
+  .transparency .value { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+  .transparency .range { min-width: 0; height: 24px; margin-block: 0; accent-color: var(--action); }
+  :global(html[data-ui-category='glass']) .tip { color: var(--muted); }
   .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19em), 1fr)); gap: var(--space-lg); }
   .grid-2 .field { margin-top: 0; min-width: 0; }
   .grid-2 + .grid-2, .row + .grid-2, .field + .grid-2 { margin-top: var(--space-lg); }
@@ -921,7 +929,7 @@
     border-radius: var(--radius-sm);
     text-align: left;
     color: var(--text);
-    background: var(--content-solid);
+    background: var(--panel-fill);
     border: 1px solid var(--border);
   }
   .preset-card:hover { background: var(--pcl-hover); border-color: var(--selected); }

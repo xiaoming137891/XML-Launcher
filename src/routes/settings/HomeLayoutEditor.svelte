@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { tick } from 'svelte';
   import MyCard from '$lib/components/MyCard.svelte';
   import SmallAction from '$lib/components/SmallAction.svelte';
@@ -259,7 +260,7 @@
           onclick={() => commit(defaultLayout())} />
         <span></span>
         <SmallAction label="取消" disabled={saving} onclick={close} />
-        <button class="btn btn-primary" disabled={saving || !!mode || !changed} onclick={save}>{saving ? '正在保存…' : '保存排版'}</button>
+        <button use:glassButton={'tinted'} class="btn btn-primary" disabled={saving || !!mode || !changed} onclick={save}>{saving ? '正在保存…' : '保存排版'}</button>
       </div>
     </div>
   {/if}

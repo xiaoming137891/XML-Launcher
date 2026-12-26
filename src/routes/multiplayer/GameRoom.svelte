@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { onMount, tick } from 'svelte';
   import { call, CMD } from '$lib/api';
   import { hint } from '$lib/stores/app';
@@ -121,7 +122,7 @@
 
 <MyCard {title} {subtitle}>
   {#if !enabled}
-    <a class="btn btn-secondary" href="/settings?tab=launch">前往启动设置</a>
+    <a use:glassButton class="btn btn-secondary" href="/settings?tab=launch">前往启动设置</a>
   {:else if room}
     <div class="session" in:surface={'fold'}>
       <div class="row session-actions">
@@ -134,11 +135,11 @@
             <strong>{address}</strong>
           {/if}
         </div>
-        <button class="btn btn-primary" bind:this={copy} disabled={!!busy}
+        <button use:glassButton={'tinted'} class="btn btn-primary" bind:this={copy} disabled={!!busy}
           onclick={() => room && copyText(room.code || address, room.hosting ? '邀请码' : '游戏地址')}>
           <NavIcon name="copy" size={16} />{room.hosting ? '复制邀请码' : '复制游戏地址'}
         </button>
-        <button class="btn btn-secondary" disabled={!!busy} onclick={leave}>{room.hosting ? '关闭房间' : '离开房间'}</button>
+        <button use:glassButton class="btn btn-secondary" disabled={!!busy} onclick={leave}>{room.hosting ? '关闭房间' : '离开房间'}</button>
       </div>
       {#if fallback}
         <p class="warning" role="status">{assistStatus[room.assist]}</p>
@@ -156,7 +157,7 @@
       {/if}
       {#if room.hosting && room.legacy_code}
         <div class="row compatibility">
-          <button class="btn btn-secondary" disabled={!!busy} aria-describedby="legacy-help"
+          <button use:glassButton class="btn btn-secondary" disabled={!!busy} aria-describedby="legacy-help"
             onclick={() => room?.legacy_code && copyText(room.legacy_code, '兼容码')}>复制兼容码</button>
           <span id="legacy-help">发给使用 XML 0.6.1 及更早版本的好友。</span>
         </div>
@@ -198,7 +199,7 @@
           <input id="game-code" class="input" placeholder="XML1-… / XML2-…" autocomplete="off" spellcheck="false"
             bind:value={code} bind:this={input} readonly={!!busy} oninput={() => error = ''} />
         {/if}
-        <button class="btn btn-primary" type="submit" disabled={!!busy || (creating ? !validPort : !code.trim())}>
+        <button use:glassButton={'tinted'} class="btn btn-primary" type="submit" disabled={!!busy || (creating ? !validPort : !code.trim())}>
           {creating ? '创建房间' : '加入房间'}
         </button>
       </div>

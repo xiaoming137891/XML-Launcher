@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import MyCard from '$lib/components/MyCard.svelte';
   import { call, CMD } from '$lib/api';
@@ -137,7 +138,7 @@
       <div class="app-name">龙腾猫跃</div>
       <div class="app-desc">Plain Craft Launcher（PCL）原作者</div>
     </div>
-    <button class="btn btn-primary" onclick={visitAuthor}>赞助原作者</button>
+    <button use:glassButton={'tinted'} class="btn btn-primary" onclick={visitAuthor}>赞助原作者</button>
   </div>
   <p class="attribution">{APP_ATTRIBUTION}界面布局与部分图标移植自 PCL。</p>
 </MyCard>
@@ -156,8 +157,8 @@
   </div>
 
   <div class="about-actions">
-    <button class="btn btn-secondary btn-sm" onclick={() => openDir('data')}>打开数据目录</button>
-    <button class="btn btn-secondary btn-sm" onclick={() => openDir('game')}>打开游戏目录</button>
+    <button use:glassButton class="btn btn-secondary btn-sm" onclick={() => openDir('data')}>打开数据目录</button>
+    <button use:glassButton class="btn btn-secondary btn-sm" onclick={() => openDir('game')}>打开游戏目录</button>
   </div>
 
   <details>

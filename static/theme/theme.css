@@ -100,20 +100,44 @@ html[data-ui-enabled='true'] .app-root {
   z-index: 1;
 }
 
-/* 只在小面积工具栏上显示磨砂。内容区保留实色供长时间阅读。 */
+/* 磨砂配色独立于可选的 WebGL 按钮。只改变面板的底色，文字和图标不参与透明度计算。 */
 @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
-  html[data-ui-category='glass']:not([data-ui-has-image]) body {
-    /* Static colour beneath the controls gives the lens detail on a blank desktop. */
+  html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) {
+    --panel-fill: var(--ui-panel);
+    --sidebar: var(--panel-fill);
+    --panel-shadow: inset 0 0 0 1px var(--glass-rim), var(--edge), var(--shadow-1);
+    --muted: color-mix(in srgb, var(--text-dim) 58%, var(--text));
+  }
+  html[data-ui-category='glass'][data-ui-mode='light']:not([data-ui-fallback='solid']) {
+    --selected: color-mix(in srgb, var(--ui-nav-active) 52%, var(--ink));
+  }
+  html[data-ui-category='glass'][data-ui-mode='dark']:not([data-ui-fallback='solid']) {
+    --selected: color-mix(in srgb, var(--ui-nav-active) 40%, var(--paper));
+  }
+  /* 默认背景用渐变过渡宽度表现柔化，滚动列表无需逐卡创建模糊层。 */
+  html[data-ui-category='glass']:not([data-ui-fallback='solid'], [data-ui-has-image]) body {
+    --wash: color-mix(in srgb, var(--primary) 54%, var(--bg));
+    --glow: color-mix(in srgb, var(--content-solid) 85%, var(--bg));
+    --feather: calc(var(--ui-blur) * 2 + 12px);
     background-image:
-      radial-gradient(ellipse 54% 78% at 24% -11%, color-mix(in srgb, var(--primary) 39%, transparent), transparent),
-      radial-gradient(ellipse 46% 76% at 105% 83%, color-mix(in srgb, var(--primary) 24%, transparent), transparent),
-      linear-gradient(122deg, var(--bg) 12%, color-mix(in srgb, var(--bg) 78%, var(--content-solid)) 53%, var(--bg));
+      radial-gradient(ellipse 72% 80% at 12% -14%, var(--glow), transparent 86%),
+      radial-gradient(ellipse 76% 100% at 94% 107%, var(--wash), transparent 88%),
+      linear-gradient(128deg, var(--bg) 1%, var(--wash) 23%,
+        color-mix(in srgb, var(--wash) 70%, var(--bg)) calc(38% - var(--feather)),
+        var(--glow) calc(38% + var(--feather)), var(--bg) 72%);
     background-size: cover;
     background-repeat: no-repeat;
   }
+  /* 仅在有背景图时对面板背后的图像采样。 */
+  html[data-ui-category='glass'][data-ui-has-image]:not([data-ui-fallback='solid']) {
+    --panel-frost: blur(var(--ui-blur)) saturate(1.12);
+  }
+  html[data-ui-category='glass']:not([data-ui-fallback='solid']) :is(.my-card, .card, .pcl-sidebar) :is(.my-card, .card) {
+    --panel-frost: none;
+  }
   html[data-ui-category='glass']:not([data-ui-fallback='solid'])
     :is(.titlebar > nav, .version-toolbar, .detail-footer, .download-dock > .panel) {
-    --surface: color-mix(in srgb, var(--content-solid) 63%, var(--ui-panel));
+    --surface: var(--panel-fill);
     --frost: blur(min(var(--ui-blur), 20px)) saturate(1.18);
     background: var(--surface);
     box-shadow: var(--glass-inset), var(--shadow-1);

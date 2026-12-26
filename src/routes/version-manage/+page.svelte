@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import Confirm from '$lib/components/Confirm.svelte';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
@@ -173,10 +174,10 @@
             <h2>{keyword ? '没有匹配的版本' : '无可用版本'}</h2>
             {#if keyword}
               <p>请尝试其他版本名称。</p>
-              <button class="btn btn-secondary" onclick={() => (query = '')}>清空搜索</button>
+              <button use:glassButton class="btn btn-secondary" onclick={() => (query = '')}>清空搜索</button>
             {:else}
               <p>未找到任何版本的游戏，请先下载游戏。<br />如果已安装游戏，可以在左侧选择“管理游戏目录”。</p>
-              <button class="btn btn-primary" onclick={() => goto('/download')}>下载游戏</button>
+              <button use:glassButton={'tinted'} class="btn btn-primary" onclick={() => goto('/download')}>下载游戏</button>
             {/if}
           </div>
         </MyCard>
@@ -205,7 +206,7 @@
   {:else if mods.length === 0}
     <div class="empty">
       <p>mods 目录为空</p>
-      <button class="btn btn-secondary btn-sm" onclick={() => modTarget && openDir(modTarget, 'mods')}>打开目录</button>
+      <button use:glassButton class="btn btn-secondary btn-sm" onclick={() => modTarget && openDir(modTarget, 'mods')}>打开目录</button>
     </div>
   {:else}
     <div class="mlist">
@@ -230,7 +231,7 @@
     </div>
   {/if}
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (modTarget = null)}>关闭</button>
+    <button use:glassButton class="btn btn-secondary" onclick={() => (modTarget = null)}>关闭</button>
   {/snippet}
 </Modal>
 

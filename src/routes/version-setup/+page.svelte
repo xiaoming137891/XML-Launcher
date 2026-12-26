@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import Confirm from '$lib/components/Confirm.svelte';
   import { selection as slideSelection } from '$lib/selection';
   import { onMount } from 'svelte';
@@ -409,7 +410,7 @@
     </div>
   </aside>
 
-  <section class="pcl-pane" aria-label="版本设置" bind:this={pane} aria-busy={loading}
+  <section class="pcl-pane" data-glass-scroll aria-label="版本设置" bind:this={pane} aria-busy={loading}
     use:navigatePane={[0, tabs.findIndex(tab => tab.key === folder)]}>
     {#if !target}
       <div class="centered">
@@ -417,7 +418,7 @@
           <div class="empty">
             <h2>无可用版本</h2>
             <p>请先下载游戏或安装整合包。</p>
-            <button class="btn btn-primary" onclick={() => goto('/download')}>下载游戏</button>
+            <button use:glassButton={'tinted'} class="btn btn-primary" onclick={() => goto('/download')}>下载游戏</button>
           </div>
         </MyCard>
       </div>
@@ -436,23 +437,23 @@
       {#key target.name}<InstanceOptions {target} disabled={locked} />{/key}
       <MyCard title="个性化">
         <div class="buttons">
-          <button class="btn btn-secondary" onclick={() => target && dialogs.chooseIcon(target)}>更换版本图标</button>
-          <button class="btn btn-secondary" onclick={() => target && dialogs.rename(target)} disabled={locked}>修改版本名</button>
-          <button class="btn btn-secondary" onclick={() => target && dialogs.duplicate(target)} disabled={locked}>复制版本</button>
+          <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={() => target && dialogs.chooseIcon(target)}>更换版本图标</button>
+          <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={() => target && dialogs.rename(target)} disabled={locked}>修改版本名</button>
+          <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={() => target && dialogs.duplicate(target)} disabled={locked}>复制版本</button>
         </div>
       </MyCard>
 
       <MyCard title="快捷方式">
         <div class="buttons">
-          <button class="btn btn-secondary" onclick={exportScript} disabled={locked || exporting}
+          <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={exportScript} disabled={locked || exporting}
             title="双击脚本，使用 XML 当前账号启动此版本。移动启动器或版本后需要重新导出">导出启动脚本</button>
-          <button class="btn btn-secondary" onclick={openVersionDir}>版本文件夹</button>
+          <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={openVersionDir}>版本文件夹</button>
           {#if target.profile?.shared_game_dir && target.game_dir}
-            <button class="btn btn-secondary" onclick={openRuntimeDir}>共享游戏文件夹</button>
+            <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={openRuntimeDir}>共享游戏文件夹</button>
           {/if}
-          <button class="btn btn-secondary" onclick={() => openFolder('saves')}>存档文件夹</button>
-          <button class="btn btn-secondary" onclick={() => openFolder('mods')}>Mod 文件夹</button>
-          <button class="btn btn-secondary" onclick={() => openFolder('screenshots')}>截图文件夹</button>
+          <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={() => openFolder('saves')}>存档文件夹</button>
+          <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={() => openFolder('mods')}>Mod 文件夹</button>
+          <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={() => openFolder('screenshots')}>截图文件夹</button>
         </div>
       </MyCard>
 
@@ -460,8 +461,8 @@
       <MyCard title="高级管理">
         <div class="buttons">
           {#key target.name}<LoaderCopy {target} disabled={!!locked || exporting} />{/key}
-          <button class="btn btn-secondary" disabled={exporting || locked} onclick={() => { includeConfig = false; exportOptions = newExport(targetName); showExport = true; }}><NavIcon name="modpack" size={15} />{exporting ? '正在导出…' : '导出整合包'}</button>
-          <button class="btn btn-secondary" onclick={repair} disabled={locked} title="检查完整性并重新下载缺失的文件">
+          <button use:glassButton={'tinted'} class="btn btn-secondary" disabled={exporting || locked} onclick={() => { includeConfig = false; exportOptions = newExport(targetName); showExport = true; }}><NavIcon name="modpack" size={15} />{exporting ? '正在导出…' : '导出整合包'}</button>
+          <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={repair} disabled={locked} title="检查完整性并重新下载缺失的文件">
             {repairing ? '校验中…' : '补全文件'}
           </button>
           <button class="btn btn-danger" onclick={() => target && dialogs.remove(target)} disabled={locked}>删除版本</button>
@@ -489,16 +490,16 @@
 
       <MyCard padded={false}>
         <div class="buttons file-tools">
-          <button class="btn btn-secondary" onclick={() => openFolder(folder)}>打开文件夹</button>
-          <button class="btn btn-primary" onclick={installFromFile} disabled={locked || loading}>{importing ? '导入中…' : '从文件安装'}</button>
-          <button class="btn btn-secondary" onclick={() => goto(`/download?tab=${resource.tab}`)}>下载新{folder === 'mods' ? ' ' : ''}{resource.label}</button>
+          <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={() => openFolder(folder)}>打开文件夹</button>
+          <button use:glassButton={'tinted'} class="btn btn-primary" onclick={installFromFile} disabled={locked || loading}>{importing ? '导入中…' : '从文件安装'}</button>
+          <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={() => goto(`/download?tab=${resource.tab}`)}>下载新{folder === 'mods' ? ' ' : ''}{resource.label}</button>
           {#if folder === 'mods'}
-            <button class="btn btn-secondary" aria-pressed={selecting} onclick={() => {selecting=!selecting; selected=[];}} disabled={locked || loading || !mods.length}>{selecting ? '退出多选' : '多选'}</button>
-            <button class="btn btn-secondary" onclick={checkUpdates} disabled={updating || loading || locked || !mods.length || target.profile?.disable_mod_updates} title={target.profile?.disable_mod_updates ? '请先在版本的启动选项中开启 Mod 更新' : '在 Modrinth 查找兼容更新'}>
+            <button use:glassButton={'tinted'} class="btn btn-secondary" aria-pressed={selecting} onclick={() => {selecting=!selecting; selected=[];}} disabled={locked || loading || !mods.length}>{selecting ? '退出多选' : '多选'}</button>
+            <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={checkUpdates} disabled={updating || loading || locked || !mods.length || target.profile?.disable_mod_updates} title={target.profile?.disable_mod_updates ? '请先在版本的启动选项中开启 Mod 更新' : '在 Modrinth 查找兼容更新'}>
               {updating ? '检测中…' : '检查更新'}
             </button>
           {/if}
-          <button class="btn-icon" onclick={load} title="刷新" aria-label="刷新" disabled={loading || locked}>
+          <button use:glassButton class="btn-icon" onclick={load} title="刷新" aria-label="刷新" disabled={loading || locked}>
             <NavIcon name="refresh" size={15} />
           </button>
         </div>
@@ -509,9 +510,9 @@
           <button class="btn btn-text" onclick={selectVisible} disabled={!visibleFiles.length || locked}>{allSelected ? '取消全选' : '全选当前列表'}</button>
           <span>已选 {selected.length}</span>
           <div class="grow"></div>
-          {#if selectedUpdates.length}<button class="btn btn-secondary" onclick={() => applyUpdates([...selectedUpdates])} disabled={locked}>更新所选</button>{/if}
-          <button class="btn btn-secondary" disabled={!selected.length || locked} onclick={() => toggleMods(true)}>全部启用</button>
-          <button class="btn btn-secondary" disabled={!selected.length || locked} onclick={() => toggleMods(false)}>全部禁用</button>
+          {#if selectedUpdates.length}<button use:glassButton={'tinted'} class="btn btn-secondary" onclick={() => applyUpdates([...selectedUpdates])} disabled={locked}>更新所选</button>{/if}
+          <button use:glassButton={'tinted'} class="btn btn-secondary" disabled={!selected.length || locked} onclick={() => toggleMods(true)}>全部启用</button>
+          <button use:glassButton={'tinted'} class="btn btn-secondary" disabled={!selected.length || locked} onclick={() => toggleMods(false)}>全部禁用</button>
           <button class="btn btn-danger" disabled={!selected.length || locked} onclick={() => archiveMods(selected)}>移除所选</button>
         </div>
       {/if}
@@ -533,7 +534,7 @@
           {#if updates.length}
             <div class="update-row">
               <span>旧文件会备份到版本目录的 xml-backups 文件夹。</span>
-              <button class="btn btn-secondary" onclick={() => applyUpdates([...updates])} disabled={locked || updating}>全部更新</button>
+              <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={() => applyUpdates([...updates])} disabled={locked || updating}>全部更新</button>
             </div>
             <div class="update-list">
               {#each updates as u (u.file)}
@@ -620,8 +621,8 @@
   {#snippet footer()}
     <button class="btn btn-text" onclick={() => {includeConfig=false;exportOptions=newExport(targetName);}}>还原默认</button>
     <div class="grow"></div>
-    <button class="btn btn-secondary" onclick={() => showExport = false}>取消</button>
-    <button class="btn btn-primary" disabled={exporting || !exportOptions.revision.trim()} onclick={exportPack}>另存为…</button>
+    <button use:glassButton={'tinted'} class="btn btn-secondary" onclick={() => showExport = false}>取消</button>
+    <button use:glassButton={'tinted'} class="btn btn-primary" disabled={exporting || !exportOptions.revision.trim()} onclick={exportPack}>另存为…</button>
   {/snippet}
 </Modal>
 

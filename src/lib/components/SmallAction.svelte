@@ -1,25 +1,21 @@
 <script lang="ts">
-  import { glass } from '$lib/stores/glass';
-  import type { ActionProps } from '$lib/glass';
+  import { glassButton } from '$lib/stores/glass';
   import NavIcon from './NavIcon.svelte';
 
-  let { label, icon, slot, disabled, onclick }: ActionProps = $props();
-
-  function attach(node: HTMLElement, props: ActionProps) {
-    return $glass?.mountAction(node, props);
-  }
+  let { label, icon, slot, disabled, onclick }: {
+    label: string;
+    icon?: string;
+    slot?: string;
+    disabled?: boolean;
+    onclick(): void;
+  } = $props();
 </script>
 
-{#if $glass}
-  <div class="small-action" use:attach={{ label, icon, slot, disabled, onclick }}></div>
-{:else}
-  <button type="button" class="small-action btn btn-secondary btn-sm" {disabled} {onclick}>
-    {#if icon}<span data-icon-slot={slot}><NavIcon name={icon} size={14} /></span>{/if}
-    {label}
-  </button>
-{/if}
+<button use:glassButton type="button" class="small-action btn btn-secondary btn-sm" {disabled} {onclick}>
+  {#if icon}<span data-icon-slot={slot}><NavIcon name={icon} size={14} /></span>{/if}
+  {label}
+</button>
 
 <style>
-  .small-action { flex: none; max-width: 100%; }
-  button.small-action { min-height: 32px; }
+  .small-action { flex: none; max-width: 100%; min-height: 32px; }
 </style>

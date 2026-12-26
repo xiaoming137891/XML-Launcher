@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { glass } from '$lib/stores/glass';
+  import { glass, glassButton } from '$lib/stores/glass';
   import type { ToolsProps } from '$lib/glass';
   import Confirm from '$lib/components/Confirm.svelte';
   import VersionIcon from '$lib/components/VersionIcon.svelte';
@@ -366,7 +366,7 @@
             </div>
           {/if}
           {#if attempt && phase !== 'starting'}
-            <button class="btn btn-secondary" onclick={cancelLaunch} bind:this={cancelButton}
+            <button use:glassButton class="btn btn-secondary" onclick={cancelLaunch} bind:this={cancelButton}
               aria-disabled={cancelling}>取消启动</button>
           {/if}
         </div>
@@ -415,7 +415,7 @@
           <span class="truncate">{$gameState.version} · PID {$gameState.pid}</span>
         </button>
       {:else if selectedObj}
-        <button class="btn btn-primary launch" bind:this={launchButton}
+        <button use:glassButton={'tinted'} class="btn btn-primary launch" bind:this={launchButton}
           disabled={repairing || (!busy && (installing || (loginKind === 'microsoft' && !profile)))}
           aria-disabled={busy}
           onclick={() => launch()} title={attempt?.version || pendingVersion || selected}>
@@ -423,7 +423,7 @@
           {#if busy}<span class="truncate">{attempt?.version || pendingVersion || selected}</span>{/if}
         </button>
       {:else}
-        <button class="btn btn-primary launch" onclick={() => goto('/download')}>
+        <button use:glassButton={'tinted'} class="btn btn-primary launch" onclick={() => goto('/download')}>
           下载游戏
           <span>{$versions.length ? '现有版本均已隐藏' : '尚未安装游戏版本'}</span>
         </button>
@@ -469,7 +469,7 @@
     </header>
     <HomeNotice />
     {#if !versionCount && $versions.length}
-      <MyCard title="版本已隐藏"><button class="btn btn-secondary" onclick={() => goto('/version-manage')}>查看全部版本</button></MyCard>
+      <MyCard title="版本已隐藏"><button use:glassButton class="btn btn-secondary" onclick={() => goto('/version-manage')}>查看全部版本</button></MyCard>
     {:else if !versionCount}
       <MyCard title="安装第一个版本" padded={false}>
         <div class="first-steps">
@@ -538,8 +538,8 @@
     ? 'XML 由 PCL 独立改编。你可以通过爱发电支持原作者龙腾猫跃，帮助 PCL 继续更新。'
     : '如果你喜欢 Minecraft，可以前往官方商店购买正版，支持游戏开发。登录一次微软正版账号后将不再提示。'}</p>
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={()=>support=null}>以后再说</button>
-    <button class="btn btn-primary" onclick={supportLink}>{support==='author'?'赞助龙腾猫跃':'前往官方商店'}</button>
+    <button use:glassButton class="btn btn-secondary" onclick={()=>support=null}>以后再说</button>
+    <button use:glassButton={'tinted'} class="btn btn-primary" onclick={supportLink}>{support==='author'?'赞助龙腾猫跃':'前往官方商店'}</button>
   {/snippet}
 </Modal>
 
@@ -571,9 +571,11 @@
   .home-grid .current { border: 0; padding-top: 0; }
   .home-grid .pcl-pane { padding: var(--space-xs); }
   .home-grid .library-head { flex: none; }
-  /* The glass backing canvas extends beyond the visible controls. Keep its
-     extra pixels out of the sidebar's scrollable range. */
-  .version-buttons:has(:global([data-xml-glass])) { overflow: clip; overflow-clip-margin: 8px; }
+  /* Leave the focus ring and glow visible without scrolling into the canvas padding. */
+  :is(.version-buttons, .library-tools):has(:global([data-xml-glass])) {
+    overflow: clip;
+    overflow-clip-margin: var(--space-sm);
+  }
   @media (max-width: 850px) {
     .home-grid { display: flex; flex-direction: column; overflow: auto; }
     .home-grid .launch-left, .home-grid .pcl-pane { flex: none; overflow: visible; }

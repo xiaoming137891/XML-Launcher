@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { onDestroy } from 'svelte';
   import Modal from './Modal.svelte';
   import LoadingSpinner from './LoadingSpinner.svelte';
@@ -135,7 +136,7 @@
   }
 </script>
 
-<button class="btn" class:btn-primary={!compact} class:btn-secondary={compact} class:btn-sm={compact}
+<button use:glassButton={'tinted'} class="btn" class:btn-primary={!compact} class:btn-secondary={compact} class:btn-sm={compact}
   onclick={startMicrosoftLogin} disabled={msLoading}>
   {msLoading ? '获取设备码…' : '微软正版登录'}
 </button>
@@ -150,7 +151,7 @@
     <div class="step">2. 输入下面的设备码：</div>
     <div class="code-box">
       <span class="code">{userCode}</span>
-      <button class="btn btn-secondary btn-sm" onclick={copyCode}>复制</button>
+      <button use:glassButton class="btn btn-secondary btn-sm" onclick={copyCode}>复制</button>
     </div>
     <div class="poll-state">
       {#if msError}
@@ -164,9 +165,9 @@
     <p class="tip">登录需要拥有 Minecraft: Java Edition 的微软账号。授权完成后窗口会自动关闭。</p>
   </div>
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={closeMs}>取消登录</button>
+    <button use:glassButton class="btn btn-secondary" onclick={closeMs}>取消登录</button>
     {#if msError}
-      <button class="btn btn-primary" onclick={startMicrosoftLogin} disabled={msLoading}>重新获取设备码</button>
+      <button use:glassButton={'tinted'} class="btn btn-primary" onclick={startMicrosoftLogin} disabled={msLoading}>重新获取设备码</button>
     {/if}
   {/snippet}
 </Modal>

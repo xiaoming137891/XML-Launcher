@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { slideSwitch } from '$lib/fluid-controls';
   import { open } from '@tauri-apps/plugin-dialog';
   import Modal from '$lib/components/Modal.svelte';
@@ -98,14 +99,14 @@
 <MyCard title="版本设置" subtitle={custom ? '此版本使用独立启动选项' : '跟随全局启动设置'}>
   <div class="options">
     <!-- Keep the modal trigger focusable while the list refreshes after a save. -->
-    <button class="btn btn-secondary" onclick={change} disabled={disabled} aria-disabled={saving || undefined}>
+    <button use:glassButton class="btn btn-secondary" onclick={change} disabled={disabled} aria-disabled={saving || undefined}>
       <NavIcon name="launchSettings" size={15}/>启动选项与描述
     </button>
-    <button class="btn btn-secondary" aria-pressed={current.favorite} disabled={saving}
+    <button use:glassButton={'tinted'} class="btn btn-secondary" aria-pressed={current.favorite} disabled={saving}
       onclick={() => save({...current, favorite: !current.favorite})}>
       <NavIcon name="star" size={16}/>{current.favorite ? '取消收藏' : '加入收藏夹'}
     </button>
-    <button class="btn btn-secondary" aria-pressed={current.hidden} disabled={saving}
+    <button use:glassButton={'tinted'} class="btn btn-secondary" aria-pressed={current.hidden} disabled={saving}
       onclick={() => save({...current, hidden: !current.hidden})}>{current.hidden ? '在首页显示' : '从首页隐藏'}</button>
   </div>
   {#if current.description}<p class="description">{current.description}</p>{/if}
@@ -172,7 +173,7 @@
     <label for="instance-java">Java 路径</label>
     <div class="options">
       <input id="instance-java" class="input grow" bind:value={options.java_path} placeholder="跟随全局，匹配版本所需的 Java"/>
-      <button class="btn btn-secondary" onclick={chooseJava}>浏览</button>
+      <button use:glassButton class="btn btn-secondary" onclick={chooseJava}>浏览</button>
     </div>
     <label>自动进入服务器<input class="input" bind:value={options.server} placeholder="留空则进入主菜单" maxlength="255" /></label>
     <label>允许的登录方式
@@ -191,8 +192,8 @@
   {#snippet footer()}
     <button class="btn btn-text" onclick={() => {options = {...defaults,description:options.description,category:options.category,hidden:options.hidden,favorite:options.favorite,shared_game_dir:options.shared_game_dir};error='';}}>恢复全局设置</button>
     <div class="grow"></div>
-    <button class="btn btn-secondary" onclick={() => editing = false}>取消</button>
-    <button class="btn btn-primary" disabled={saving} onclick={() => save(options)}>保存设置</button>
+    <button use:glassButton class="btn btn-secondary" onclick={() => editing = false}>取消</button>
+    <button use:glassButton={'tinted'} class="btn btn-primary" disabled={saving} onclick={() => save(options)}>保存设置</button>
   {/snippet}
 </Modal>
 

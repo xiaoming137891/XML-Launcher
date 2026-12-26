@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { open } from '@tauri-apps/plugin-dialog';
   import { goto } from '$app/navigation';
   import { call,CMD } from '$lib/api';
@@ -49,8 +50,8 @@
 {#if !pendingFile}
   <MyCard title="存档与数据包" subtitle={worlds.length ? '此版本共有 ' + worlds.length + ' 个本地存档' : '创建存档后可直接安装数据包'}>
     <div class="line">
-      <button class="btn btn-secondary" onclick={()=>{active=true;failed='';}} disabled={disabled || !worlds.length}>导入数据包</button>
-      <button class="btn btn-secondary" onclick={()=>goto('/download?tab=datapack')}>下载数据包</button>
+      <button use:glassButton class="btn btn-secondary" onclick={()=>{active=true;failed='';}} disabled={disabled || !worlds.length}>导入数据包</button>
+      <button use:glassButton class="btn btn-secondary" onclick={()=>goto('/download?tab=datapack')}>下载数据包</button>
     </div>
   </MyCard>
 {/if}
@@ -62,8 +63,8 @@
   </select>
   {#if failed}<p role="alert">{failed}</p>{/if}
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={close}>取消</button>
-    <button class="btn btn-primary" onclick={install} disabled={busy || disabled || !selected}>{pendingFile?'安装数据包':'选择文件并安装'}</button>
+    <button use:glassButton class="btn btn-secondary" onclick={close}>取消</button>
+    <button use:glassButton={'tinted'} class="btn btn-primary" onclick={install} disabled={busy || disabled || !selected}>{pendingFile?'安装数据包':'选择文件并安装'}</button>
   {/snippet}
 </Modal>
 

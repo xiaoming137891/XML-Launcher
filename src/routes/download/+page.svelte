@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import Confirm from '$lib/components/Confirm.svelte';
   import SmallAction from '$lib/components/SmallAction.svelte';
   import { selection as slideSelection } from '$lib/selection';
@@ -1390,7 +1391,7 @@
       {#if tab === 'vanilla'}
         {#if selectedRemote}
           <div class="card install-head">
-            <button class="btn-icon" data-detail-back title="返回版本列表" aria-label="返回版本列表" onclick={backToList}>
+            <button use:glassButton class="btn-icon" data-detail-back title="返回版本列表" aria-label="返回版本列表" onclick={backToList}>
               <NavIcon name="back" size={16} />
             </button>
             <VersionIcon
@@ -1499,7 +1500,7 @@
             <div class="empty-title">没有读取到版本清单</div>
             <div class="empty-sub">请检查网络，或切换下载源后重试</div>
             {@render sourcePicker()}
-            <button class="btn btn-secondary" onclick={loadRemote}>重新加载</button>
+            <button use:glassButton class="btn btn-secondary" onclick={loadRemote}>重新加载</button>
           </div>
         {:else}
           <MyCard title={latest.length ? '最新版本' : '版本列表'} padded={false}>
@@ -1513,7 +1514,7 @@
           {#each versionGroups as group, i (group.label)}
             {#if group.versions.length}
               <MyCard title={group.label} subtitle={`${group.versions.length} 个版本`} collapsible bind:collapsed={folded[i]} padded={false}>
-                <div class="game-list">
+                <div class="game-list" class:long={group.versions.length > 50}>
                   {#each group.versions as v (v.id)}
                     {@render gameRow(v, group.icon)}
                   {/each}
@@ -1528,7 +1529,7 @@
         <MyCard title={'搜索' + (tab === 'mod' ? ' Mod' : TYPE_LABEL[tab])} padded={false}>
           {#snippet actions()}
             {#if tab === 'modpack'}
-              <button class="btn btn-secondary btn-sm" disabled={$importingPack || !!installingKey} onclick={() => importPack()}>
+              <button use:glassButton class="btn btn-secondary btn-sm" disabled={$importingPack || !!installingKey} onclick={() => importPack()}>
                 <NavIcon name="folder" size={15} />{$importingPack ? '正在导入…' : '导入整合包'}
               </button>
             {/if}
@@ -1581,8 +1582,8 @@
             {/if}
 
             <div class="search-actions">
-              <button class="btn btn-primary" type="submit" disabled={searchStatus === 'loading'}>搜索</button>
-              <button class="btn btn-secondary" type="button" onclick={resetSearch}>重置条件</button>
+              <button use:glassButton={'tinted'} class="btn btn-primary" type="submit" disabled={searchStatus === 'loading'}>搜索</button>
+              <button use:glassButton class="btn btn-secondary" type="button" onclick={resetSearch}>重置条件</button>
               {#if tab !== 'datapack'}
                 <select class="select category" aria-label="资源类型" value={category} onchange={(event)=>{category=event.currentTarget.value;void changeBrowseFilter();}}>
                   <option value="">{categoryError ? '分类暂不可用' : '全部类型'}</option>
@@ -1604,7 +1605,7 @@
             <NavIcon name="info" size={24} />
             <div class="empty-title">加载失败</div>
             <div class="empty-sub err" role="alert">{searchError}</div>
-            <button class="btn btn-secondary" onclick={() => runSearch(normalize(query), resultPage)}>重试</button>
+            <button use:glassButton class="btn btn-secondary" onclick={() => runSearch(normalize(query), resultPage)}>重试</button>
           </div>
         {:else if !hits.length}
           <div class="card empty-state">
@@ -1645,14 +1646,14 @@
 
           {#if pageCount > 1}
             <nav class="card pagination" aria-label="资源分页">
-              <button class="btn-icon" aria-label="第一页" disabled={resultPage === 1} onclick={() => runSearch(searched, 1)}>
+              <button use:glassButton class="btn-icon" aria-label="第一页" disabled={resultPage === 1} onclick={() => runSearch(searched, 1)}>
                 <NavIcon name="back" size={13} />
               </button>
-              <button class="btn-icon previous" aria-label="上一页" disabled={resultPage === 1} onclick={() => runSearch(searched, resultPage - 1)}>
+              <button use:glassButton class="btn-icon previous" aria-label="上一页" disabled={resultPage === 1} onclick={() => runSearch(searched, resultPage - 1)}>
                 <NavIcon name="chevron" size={12} />
               </button>
               <span>{resultPage} / {pageCount}</span>
-              <button class="btn-icon next" aria-label="下一页" disabled={resultPage >= pageCount} onclick={() => runSearch(searched, resultPage + 1)}>
+              <button use:glassButton class="btn-icon next" aria-label="下一页" disabled={resultPage >= pageCount} onclick={() => runSearch(searched, resultPage + 1)}>
                 <NavIcon name="chevron" size={12} />
               </button>
             </nav>
@@ -1662,11 +1663,11 @@
     </section>
 
     {#if tab === 'vanilla' && selectedRemote && loaderKind === 'optifine'}
-      <button class="btn btn-primary start" disabled={installing || loaderLoading} onclick={() => openOptiFine(loaderVersion)}>
+      <button use:glassButton={'tinted'} class="btn btn-primary start" disabled={installing || loaderLoading} onclick={() => openOptiFine(loaderVersion)}>
         <NavIcon name="download" size={15} />{loaderVersion ? '前往官网下载所选文件' : '前往 OptiFine 官网'}
       </button>
     {:else if tab === 'vanilla' && selectedRemote}
-      <button
+      <button use:glassButton={'tinted'}
         class="btn btn-primary start"
         onclick={installLoader}
         disabled={installing || !loaderMc || loaderLoading || (loaderKind !== 'vanilla' && !loaderVersion) || (loaderKind === 'fabric' && !!bridge && !bridge.fileId)}
@@ -1683,7 +1684,7 @@
   {#if detail}
     <div class="card project-hero">
       <div class="project-identity">
-        <button class="btn-icon" data-detail-back aria-label="返回资源列表" title="返回资源列表" onclick={closeDetail}>
+        <button use:glassButton class="btn-icon" data-detail-back aria-label="返回资源列表" title="返回资源列表" onclick={closeDetail}>
           <NavIcon name="back" size={16} />
         </button>
         <img src={detail.icon_url || '/pcl/Icons/NoIcon.png'} alt="" class="project-icon" onerror={fallbackIcon} />
@@ -1725,11 +1726,11 @@
         </div>
       </div>
       <div class="project-actions">
-        <button class="btn btn-secondary" onclick={openProjectPage}>
+        <button use:glassButton class="btn btn-secondary" onclick={openProjectPage}>
           <NavIcon name="external" size={13} />
           转到 {detail.source === 'curseforge' ? 'CurseForge' : 'Modrinth'}
         </button>
-        <button class="btn btn-secondary" onclick={copyProjectName}>
+        <button use:glassButton class="btn btn-secondary" onclick={copyProjectName}>
           <NavIcon name="copy" size={13} />
           复制名称
         </button>
@@ -1986,12 +1987,12 @@
     {#if detailKind === 'mod'}
       <SmallAction label={installingKey ? '安装中…' : '安装到实例'} onclick={installIntoChosenInstance}
         disabled={!modInstallTarget || !!installingKey || savingMod || depOpen} />
-      <button class="btn btn-primary" onclick={saveMod}
+      <button use:glassButton={'tinted'} class="btn btn-primary" onclick={saveMod}
         disabled={!selectedPv || !/\.jar$/i.test(selectedPv.filename) || !!installingKey || savingMod || depOpen}>
         {savingMod ? '下载中…' : '下载文件'}
       </button>
     {:else}
-      <button
+      <button use:glassButton={'tinted'}
       class="btn btn-primary"
       onclick={() => selectedPv && startInstall(selectedPv)}
       disabled={!selectedPv || installingKey !== '' || savingPack || installNeedsTarget || (detailKind === 'modpack' && $importingPack)}
@@ -2035,9 +2036,9 @@
     {/if}
   {/if}
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => confirmDependencies(false)} disabled={depLoading}>仅安装必装</button>
+    <button use:glassButton class="btn btn-secondary" onclick={() => confirmDependencies(false)} disabled={depLoading}>仅安装必装</button>
     {#if depOptional.length > 0}
-      <button class="btn btn-primary" onclick={() => confirmDependencies(true)} disabled={depLoading}>同时安装可选</button>
+      <button use:glassButton={'tinted'} class="btn btn-primary" onclick={() => confirmDependencies(true)} disabled={depLoading}>同时安装可选</button>
     {/if}
   {/snippet}
 </Modal>
@@ -2095,6 +2096,10 @@
     padding: 0 7px;
   }
   .game-row { min-height: var(--row-height); padding-block: 3px; }
+  .game-list.long .game-row {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto max(32px, calc(var(--fs-body) * var(--lh-heading) + var(--fs-caption) * var(--lh-caption)));
+  }
   .game-row:hover, .loader-row:hover, .loader-row.selected, .resource:hover {
     color: var(--primary-dim);
     background: var(--card-hover);
@@ -2187,7 +2192,7 @@
   }
   .resource-stats { display: grid; grid-template-columns: minmax(80px, 1fr) 1fr 1fr; }
   .resource-stats span:nth-child(2) { display: flex; gap: 5px; align-items: center; }
-  .pagination { align-self: center; display: flex; align-items: center; gap: 6px; padding: 5px 10px; color: var(--primary-dim); }
+  .pagination { align-self: center; display: flex; align-items: center; gap: var(--space-sm); padding: 5px 10px; color: var(--primary-dim); }
   .pagination button { width: 26px; height: 26px; }
   .pagination .previous { rotate: 90deg; }
   .pagination .next { rotate: -90deg; }

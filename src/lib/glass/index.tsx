@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { GlassButton, GlassButtonGroup, GlassButtonGroupItem } from '@/components/liquid-glass';
+import { GlassButtonGroup, GlassButtonGroupItem } from '@/components/liquid-glass';
 import { GlassTabBar, GlassTabBarPanel } from '@/components/liquid-glass/glass-tab-bar';
 import {
   GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogDescription,
@@ -8,6 +8,8 @@ import {
 } from '@/components/liquid-glass/glass-dialog';
 import { paths, resolveIcon } from '$lib/pcl-icons';
 import './glass.css';
+export { createButtonLayers } from './buttons';
+export { prepareGlass } from './prepare';
 
 export type GlassMount<P> = { update(next: P): void; destroy(): void };
 export type NavProps = {
@@ -21,13 +23,6 @@ export type ToolsProps = {
   size?: 'sm' | 'md';
   iconsOnly?: boolean;
   onAction(id: string): void;
-};
-export type ActionProps = {
-  label: string;
-  icon?: string;
-  slot?: string;
-  disabled?: boolean;
-  onclick(): void;
 };
 export type ConfirmProps = {
   open: boolean;
@@ -64,6 +59,7 @@ function Navigation({ items, value, onChange }: NavProps) {
   return (
     <div data-xml-glass="nav">
       <GlassTabBar aria-label="主导航" items={tabs} value={value}
+        surface="liquid" optics={{ mirror: 0 }} blur={8}
         className="[--tab-bar-accent:var(--selected)]" onValueChange={onChange}>
         {tabs.map(tab => (
           <GlassTabBarPanel key={tab.value} value={tab.value}
@@ -79,8 +75,8 @@ function Navigation({ items, value, onChange }: NavProps) {
 function Tools({ label, items, size = 'md', iconsOnly = false, onAction }: ToolsProps) {
   return (
     <div data-xml-glass="tools">
-      <GlassButtonGroup aria-label={label} size={size}
-        className={iconsOnly ? 'bg-(--tool-glass) text-(color:--text)' : undefined}>
+      <GlassButtonGroup aria-label={label} size={size} material="tinted"
+        className="bg-(--tool-glass) text-(color:--text)">
         {items.map(item => (
           <GlassButtonGroupItem key={item.id} reveal={iconsOnly ? undefined : item.label}
             aria-label={item.label} title={iconsOnly ? item.title || item.label : undefined}
@@ -90,20 +86,6 @@ function Tools({ label, items, size = 'md', iconsOnly = false, onAction }: Tools
           </GlassButtonGroupItem>
         ))}
       </GlassButtonGroup>
-    </div>
-  );
-}
-
-function Action({ label, icon, slot, disabled, onclick }: ActionProps) {
-  return (
-    <div data-xml-glass="action">
-      <GlassButton size="sm" icon={icon && <span className="block" data-icon-slot={slot}>
-        <Icon name={icon} size={14} />
-      </span>} iconPosition="start"
-        material="tinted" className="border border-(--border) bg-(--tool-glass) text-(color:--text)"
-        disabled={disabled} onClick={onclick}>
-        {label}
-      </GlassButton>
     </div>
   );
 }
@@ -160,10 +142,6 @@ export function mountNav(container: HTMLElement, props: NavProps) {
 
 export function mountTools(container: HTMLElement, props: ToolsProps) {
   return mount(container, props, next => <Tools {...next} />);
-}
-
-export function mountAction(container: HTMLElement, props: ActionProps) {
-  return mount(container, props, next => <Action {...next} />);
 }
 
 export function mountConfirm(container: HTMLElement, props: ConfirmProps) {

@@ -154,6 +154,8 @@ export function selection(root: HTMLElement, axis: 'x' | 'y' = 'x') {
   }
   const observe = new MutationObserver(() => sync());
   observe.observe(root, {subtree: true, childList: true, attributes: true, attributeFilter:['aria-current','aria-pressed']});
+  // Changing density moves the rows without resizing the sidebar itself.
+  if (!horizontal) observe.observe(document.documentElement, {attributes: true, attributeFilter: ['data-density']});
   const resize = new ResizeObserver(() => sync(true));
   resize.observe(root);
   const reset = () => { track.end(); root.classList.remove('selection-held'); sync(true); };

@@ -74,15 +74,16 @@
   <div class="vlist" class:dense>
     {#each groups as group (group.key)}
       <MyCard title={`${group.title} (${group.items.length})`} collapsible padded={false}>
-        <div class="vgroup-items">
+        <div class="vgroup-items" class:long={group.items.length > 50}>
           {#each group.items as v (v.name)}
-            <div class="vitem" class:active={v.name === selected}>
+            {@const active = v.name === selected}
+            <div class="vitem" class:active>
               <button
                 type="button"
                 class="vmain"
                 onclick={() => onSelect?.(v)}
                 ondblclick={() => onLaunch?.(v)}
-                aria-pressed={v.name === selected}
+                aria-pressed={active}
                 title={[v.name, v.profile?.description, versionSubtitle(v)].filter(Boolean).join(' · ')}
               >
                 <VersionIcon loader={v.loader} kind={v.kind} icon={v.icon} size={dense ? 28 : 32} />
@@ -90,7 +91,7 @@
                   <span class="vname truncate">{v.name}</span>
                   <span class="vsub truncate">{v.profile?.description ? v.profile.description + ' · ' : ''}{versionSubtitle(v)}{v.mods ? `，${v.mods} 个 Mod` : ''}</span>
                 </span>
-                {#if v.name === selected}<span class="chosen-mark" aria-hidden="true"><NavIcon name="check" size={16} /></span>{/if}
+                {#if active}<span class="chosen-mark" aria-hidden="true"><NavIcon name="check" size={16} /></span>{/if}
                 {#if v.installing}
                   <span class="status">安装中</span>
                 {:else if !v.has_jar}
@@ -98,9 +99,9 @@
                 {/if}
               </button>
               {#if onChangeIcon || tools || selectedTools}
-                {@const items = rowTools(v, v.name === selected)}
+                {@const items = rowTools(v, !!selectedTools && active)}
                 <div class="vactions" style:--slots={Math.max(items.length, selectedTools ? 3 : 1)}>
-                  {#if $glass && v.name === selected && items.length}
+                  {#if active && $glass && items.length}
                     <div use:mountRowTools={{label: v.name + ' 的操作', size: 'sm', iconsOnly: true, items,
                       onAction: (id) => items.find(item => item.id === id)?.run()}}></div>
                   {:else}
@@ -125,7 +126,13 @@
 <style>
   .vlist { display: flex; flex-direction: column; flex: none; gap: var(--section-gap); min-width: 0; }
   .vgroup-items { padding: 0 10px 10px; }
-  .dense .vgroup-items { padding: 0 12px 10px; }
+  .dense .vgroup-items { padding: 0 12px 10px; --version-height: max(44px, calc(var(--row-height) - 8px)); }
+  /* Keep every keyboard target. Let the browser skip offscreen row contents,
+     except the active row whose toolbar may draw beyond its bounds. */
+  .long .vitem:not(.active) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto max(var(--version-height, var(--row-height)), calc(var(--fs-body) * var(--lh-title) + var(--fs-caption) * var(--lh-heading) + 8px));
+  }
   .vitem {
     display: flex;
     align-items: center;
@@ -141,7 +148,7 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    min-height: var(--row-height);
+    min-height: var(--version-height, var(--row-height));
     gap: 12px;
     padding: 3px var(--space-sm);
     --press-scale: 1;
@@ -172,6 +179,5 @@
       pointer-events: none;
     }
   }
-  .dense .vmain { min-height: max(44px, calc(var(--row-height) - 8px)); }
   .vempty { color: var(--text-dim); font-size: var(--fs-label); padding: var(--panel-pad) 2px; }
 </style>

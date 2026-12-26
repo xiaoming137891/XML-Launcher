@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { selection as slideSelection } from '$lib/selection';
   import { onMount } from 'svelte';
   import { page } from '$app/state';
@@ -266,7 +267,7 @@
       <MyCard title="局域网直连" subtitle="双方在同一局域网或虚拟网络时，也可以直接分享游戏地址。" collapsible bind:collapsed={lanCollapsed}>
         {#snippet actions()}
           {#if !lanCollapsed}
-            <button class="btn btn-secondary btn-sm" onclick={loadP2p} disabled={p2pLoading}>
+            <button use:glassButton class="btn btn-secondary btn-sm" onclick={loadP2p} disabled={p2pLoading}>
               <NavIcon name="refresh" size={13} />刷新地址
             </button>
           {/if}
@@ -290,7 +291,7 @@
               </div>
             </div>
             <div class="p2p-copy">
-              <button class="btn btn-secondary" onclick={() => copyText(p2p?.preferred_ip || '', '本机 IP')} disabled={!p2p?.preferred_ip}>
+              <button use:glassButton class="btn btn-secondary" onclick={() => copyText(p2p?.preferred_ip || '', '本机 IP')} disabled={!p2p?.preferred_ip}>
                 <NavIcon name="copy" size={14} />复制 IP
               </button>
               <button class="btn btn-text" onclick={() => copyText(`${p2p?.preferred_ip || ''}:${Number(gamePort)}`, 'IP 和端口')} disabled={!p2p?.preferred_ip || !validPort}>
@@ -353,7 +354,7 @@
               <li>请朋友在「多人游戏 → 直接连接」中填写 IP 和端口，例如 192.168.1.2:51234。</li>
               <li>请使用游戏聊天栏显示的端口，每次开放世界时可能会变化。</li>
             </ol>
-            <button class="btn btn-secondary" onclick={() => goto('/')}>回到主页启动游戏</button>
+            <button use:glassButton class="btn btn-secondary" onclick={() => goto('/')}>回到主页启动游戏</button>
           </div>
         {:else}
           <div class="empty">
@@ -361,7 +362,7 @@
               <NavIcon name="globe" size={30} />
             </div>
             <div class="empty-sub">没有读取到网络地址</div>
-            <button class="btn btn-secondary btn-sm" onclick={loadP2p}>重试</button>
+            <button use:glassButton class="btn btn-secondary btn-sm" onclick={loadP2p}>重试</button>
           </div>
         {/if}
       </MyCard>
@@ -383,12 +384,12 @@
           <div class="transfer-offline" role="status">
             {#if p2pEnabled}
               <span>P2P 节点尚未启动。</span>
-              <button class="btn btn-secondary btn-sm" onclick={ensureNode} disabled={nodeStarting}>
+              <button use:glassButton class="btn btn-secondary btn-sm" onclick={ensureNode} disabled={nodeStarting}>
                 {nodeStarting ? '启动中…' : '启动 P2P 节点'}
               </button>
             {:else}
               <span>文件传输已关闭，可在启动设置中开启 P2P。</span>
-              <a class="btn btn-secondary btn-sm" href="/settings?tab=launch">前往启动设置</a>
+              <a use:glassButton class="btn btn-secondary btn-sm" href="/settings?tab=launch">前往启动设置</a>
             {/if}
           </div>
         {/if}
@@ -397,7 +398,7 @@
           <div class="transfer-block">
             <div class="transfer-title">发送文件</div>
             <div class="transfer-sub">可发送模组、整合包、地图和材质包等文件。</div>
-            <button class="btn btn-secondary" onclick={pickAndShare} disabled={shareBusy || !p2p?.node_running}>
+            <button use:glassButton class="btn btn-secondary" onclick={pickAndShare} disabled={shareBusy || !p2p?.node_running}>
               {shareBusy ? '正在生成…' : '选择文件并生成分享码'}
             </button>
             {#if shareError}
@@ -410,7 +411,7 @@
                 </div>
                 <textarea class="input share-code" aria-label="发送文件的分享码" readonly value={shareInfo.code} rows="4"></textarea>
                 <div class="share-actions">
-                  <button class="btn btn-secondary btn-sm" onclick={() => copyText(shareInfo?.code || '', '分享码')}>
+                  <button use:glassButton class="btn btn-secondary btn-sm" onclick={() => copyText(shareInfo?.code || '', '分享码')}>
                     复制分享码
                   </button>
                   <span class="share-tip">把分享码发给好友，对方可在「接收文件」中使用。</span>
@@ -429,7 +430,7 @@
               placeholder="粘贴好友发来的分享码"
               rows="4"
             ></textarea>
-            <button
+            <button use:glassButton
               class="btn btn-secondary"
               onclick={receiveFile}
               disabled={receiveBusy || !receiveCode.trim() || !p2p?.node_running}
@@ -463,7 +464,7 @@
       <div class="join-options">
         <MyCard title="局域网世界" subtitle="先和房主连接同一个局域网。">
           {#snippet actions()}
-            <button class="btn btn-secondary" onclick={scan} disabled={scanning}>
+            <button use:glassButton class="btn btn-secondary" onclick={scan} disabled={scanning}>
               <NavIcon name="search" size={14} />{scanning ? '扫描中…' : '扫描局域网世界'}
             </button>
           {/snippet}
@@ -509,10 +510,10 @@
         <MyCard title="手动加入" subtitle="在游戏中选择「多人游戏 → 直接连接」，粘贴下方地址。">
           <form class="manual-row" onsubmit={(e) => { e.preventDefault(); if (manual.trim()) void copyText(manual.trim(), '服务器地址'); }}>
             <input class="input grow" bind:value={manual} aria-label="服务器地址" placeholder="例如 127.0.0.1:25565" />
-            <button class="btn btn-secondary" disabled={!manual.trim()} type="submit">复制地址</button>
+            <button use:glassButton class="btn btn-secondary" disabled={!manual.trim()} type="submit">复制地址</button>
           </form>
           <div class="manual-actions">
-            <button class="btn btn-secondary" onclick={() => goto('/')}>回到主页启动游戏</button>
+            <button use:glassButton class="btn btn-secondary" onclick={() => goto('/')}>回到主页启动游戏</button>
             <button class="btn btn-text" onclick={() => goto('/version-manage')}>选择版本</button>
           </div>
         </MyCard>
@@ -560,7 +561,8 @@
   .room-hub .room-heading { min-height: var(--row-height); }
   :global(html[data-ui-enabled="true"]) .room-heading {
     padding: var(--space-sm) var(--panel-pad);
-    background: var(--content-solid);
+    background: var(--panel-fill);
+    backdrop-filter: var(--panel-frost);
     border-radius: var(--radius);
   }
   h1 {
@@ -600,11 +602,12 @@
     gap: var(--panel-pad);
     min-width: 0;
     padding: calc(var(--panel-pad) + var(--space-sm));
-    background: var(--content-solid);
+    background: var(--panel-fill);
+    backdrop-filter: var(--panel-frost);
     border-radius: var(--radius);
     color: var(--text);
     border: 1px solid transparent;
-    box-shadow: var(--shadow-1);
+    box-shadow: var(--panel-shadow);
     --press-scale: .985;
   }
   .room-icon {
@@ -620,8 +623,10 @@
   .room-title { font-size: calc(var(--fs-heading) * 1.2); line-height: var(--lh-heading); font-weight: 650; }
   .room-description { color: var(--muted); }
   .room-card .forward { grid-column: 2; grid-row: 1; color: var(--muted); }
-  .tools { border-radius: var(--radius); background: var(--content-solid); box-shadow: var(--shadow-1); }
+  .tools { border-radius: var(--radius); background: var(--panel-fill); backdrop-filter: var(--panel-frost); box-shadow: var(--panel-shadow); }
   .room-transfer {
+    background: transparent;
+    backdrop-filter: none;
     grid-template-columns: auto minmax(0, 1fr) auto;
     padding-block: var(--panel-pad);
     box-shadow: none;

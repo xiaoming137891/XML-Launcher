@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import Confirm from '$lib/components/Confirm.svelte';
   import MyCard from '$lib/components/MyCard.svelte';
   import MicrosoftLogin from '$lib/components/MicrosoftLogin.svelte';
@@ -108,7 +109,7 @@
         aria-label="离线玩家名"
         readonly={adding}
       />
-      <button class="btn btn-primary" type="submit" disabled={adding || !name.trim()}>
+      <button use:glassButton={'tinted'} class="btn btn-primary" type="submit" disabled={adding || !name.trim()}>
         {adding ? '添加中…' : '添加账号'}
       </button>
     </form>

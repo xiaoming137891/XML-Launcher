@@ -67,7 +67,11 @@
   --title-hover: var(--pcl-hover);
   --title-press: var(--pcl-active);
   --content-solid: var(--card);
-  --tool-glass: color-mix(in srgb, var(--content-solid) 85%, var(--primary));
+  --panel-fill: var(--content-solid);
+  --panel-shadow: var(--shadow-1);
+  --panel-frost: none;
+  --tool-glass: color-mix(in srgb, var(--content-solid) 92%, var(--primary));
+  --tool-edge: color-mix(in srgb, var(--text) 14%, transparent);
   --lens: var(--content-solid);
   --lens-active: color-mix(in srgb, var(--primary) 9%, var(--lens));
   --track-bg: color-mix(in srgb, var(--text) 8%, transparent);
@@ -85,7 +89,7 @@
 }
 html[data-density="compact"] { --row-height: 44px; --panel-pad: 12px; --section-gap: 10px; }
 html[data-density="comfortable"] { --row-height: 60px; --panel-pad: 20px; --section-gap: 18px; }
-html[data-liquid-glass="true"]:has(.titlebar > .glass-nav) { --title-h: max(78px, calc(var(--fs-body) * 2 + 22px)); }
+html[data-liquid-glass="true"]:has(.titlebar > :is(.glass-nav, nav.preparing)) { --title-h: max(78px, calc(var(--fs-body) * 2 + 22px)); }
 @supports (animation-timing-function: linear(0, 1)) {
   /* Sample the same critically damped step as springUI in lib/motion.ts. */
   :root { --spring-ui: linear(0, 0.0407, 0.1331, 0.2464, 0.3627, 0.472, 0.5697, 0.6541, 0.7253, 0.7842, 0.8323, 0.8712, 0.9023, 0.927, 0.9465, 0.9618, 0.9737, 0.983, 0.9902, 0.9957, 1); }
@@ -157,10 +161,10 @@ html { font-size: 100%; }
 html:not([data-ui-enabled='true']) body {
   background: linear-gradient(125deg, color-mix(in srgb, var(--primary) 9%, var(--bg)), var(--bg) 43%, var(--bg-deep));
 }
-/* Theme styles may supply translucent panels even for the solid preset. */
-.app-root :is(.card, .my-card) {
-  background-color: var(--content-solid);
-  backdrop-filter: none !important;
+/* Only the glass palette opts into translucent panels. Keep controls, dialogs
+   and temporary fold covers on their own opaque surface. */
+.app-root :is(.card, .my-card, .pcl-sidebar) {
+  backdrop-filter: var(--panel-frost);
 }
 /* Release the space on the first frame of a fold. The outgoing body stays
    behind the next card while Svelte fades it, without interpolating height. */
@@ -224,7 +228,7 @@ a { color: var(--primary-dim); text-decoration: none; }
   border-radius: var(--radius-lg);
   border: 1px solid var(--divider);
   background: var(--sidebar);
-  box-shadow: var(--shadow-1);
+  box-shadow: var(--panel-shadow);
   position: relative;
   z-index: 1;
 }
@@ -271,7 +275,7 @@ button:not(:where([data-xml-glass] *)) {
   transition-timing-function: var(--ease-out);
 }
 @media (prefers-reduced-motion: no-preference) {
-  :is(button, a[href], [role='button'], summary):active:not(:disabled, [aria-disabled='true'], :where([data-xml-glass] *)) {
+  :is(button, a[href], [role='button'], summary):active:not(:disabled, [aria-disabled='true'], :where([data-xml-glass] *, [data-glass-ready])) {
     transform: scale(var(--press-scale, .97));
   }
 }
@@ -323,7 +327,22 @@ button:disabled:not(:where([data-xml-glass] *)) { cursor: not-allowed; opacity: 
 .btn-sm { min-height: max(29px, 1.85em); padding: 0 11px; font-size: var(--fs-label); }
 .btn-block { width: 100%; }
 
-.card { background: var(--card); border-radius: var(--radius); box-shadow: var(--pcl-shadow); }
+/* GlassLayer reads the native fill and radius. Leave hit boxes and label
+   metrics alone, including the two-line launch and install actions. */
+.app-root .btn[data-glass-host='action']:not(.start) { border-radius: var(--radius); }
+.app-root :is(.btn-secondary, .btn-icon)[data-glass-host='action'] {
+  background: var(--tool-glass);
+  border-color: var(--tool-edge);
+  color: var(--text);
+}
+.app-root :is(.btn-secondary, .btn-icon)[data-glass-host='action']:is(:hover:not(:disabled), [aria-pressed='true']) {
+  background: var(--lens-active);
+  color: var(--selected);
+}
+.app-root [data-glass-host='action'][data-glass-tone='dark'] { color: var(--paper); }
+.app-root [data-glass-host='action'][data-glass-tone='light'] { color: var(--ink); }
+
+.card { background: var(--panel-fill); border-radius: var(--radius); box-shadow: var(--panel-shadow); }
 .input, .select {
   min-height: max(33px, 2em);
   padding: 0 10px;
@@ -467,7 +486,7 @@ html[data-ui-enabled='true'] .app-root :is(.input, textarea)::placeholder {
 
 /* Selection feedback is lightweight outside the optional WebGL controls. */
 .app-root .pcl-sidebar .selection-lens { border-radius: var(--radius-sm); }
-.app-root .selection-track:not(.selection-vertical) .selection-lens {
+.app-root .selection-track:not(.selection-vertical, .preparing) .selection-lens {
   border-radius: var(--radius-sm);
   background: var(--lens);
   box-shadow: var(--shadow-1);

@@ -53,9 +53,9 @@
   .my-card {
     flex: none;
     min-width: 0;
-    background: var(--content-solid);
+    background: var(--panel-fill);
     border-radius: var(--radius);
-    box-shadow: var(--shadow-1);
+    box-shadow: var(--panel-shadow);
   }
   .head, .title-wrap, .acts { display: flex; align-items: center; }
   .title-wrap {

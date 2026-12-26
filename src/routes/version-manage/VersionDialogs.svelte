@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import Confirm from '$lib/components/Confirm.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import VersionIconPicker from '$lib/components/VersionIconPicker.svelte';
@@ -94,8 +95,8 @@
   <input class="input" bind:value={renameValue} placeholder="新版本名" aria-label="新版本名" disabled={busy}
     onkeydown={(e) => e.key === 'Enter' && !e.isComposing && !e.repeat && doRename()} />
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (renameTarget = null)} disabled={busy}>取消</button>
-    <button class="btn btn-primary" onclick={doRename} disabled={busy}>{busy ? '处理中…' : copying ? '创建副本' : '确认重命名'}</button>
+    <button use:glassButton class="btn btn-secondary" onclick={() => (renameTarget = null)} disabled={busy}>取消</button>
+    <button use:glassButton={'tinted'} class="btn btn-primary" onclick={doRename} disabled={busy}>{busy ? '处理中…' : copying ? '创建副本' : '确认重命名'}</button>
   {/snippet}
 </Modal>
 

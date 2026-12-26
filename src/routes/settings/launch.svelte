@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import { slideSwitch } from '$lib/fluid-controls';
   import { selection as slideSelection } from '$lib/selection';
   import { onMount } from 'svelte';
@@ -422,7 +423,7 @@
         {#each $settings?.recent_game_dirs ?? [] as recent}<option value={recent}></option>{/each}
       </datalist>
       <input class="input grow" list="recent-game-dirs" aria-label="游戏目录" bind:value={gameDir} placeholder={defaultDir || '启动器同级目录/.minecraft'} />
-      <button class="btn btn-secondary" onclick={browseDir}>浏览文件夹</button>
+      <button use:glassButton class="btn btn-secondary" onclick={browseDir}>浏览文件夹</button>
     </div>
     {#if $settings?.recent_game_dirs?.length}
       <label class="field">最近使用的目录
@@ -443,7 +444,7 @@
           placeholder="目录名称，例如 生存服" onkeydown={e => {
             if (e.key === 'Enter' && !e.isComposing) saveBookmark();
           }} />
-        <button class="btn btn-secondary" disabled={!label.trim() || (!!savedPath && label.trim() === bookmarks[savedPath])}
+        <button use:glassButton class="btn btn-secondary" disabled={!label.trim() || (!!savedPath && label.trim() === bookmarks[savedPath])}
           onclick={saveBookmark}>{savedPath ? '修改名称' : '加入常用'}</button>
         {#if savedPath}<button class="btn btn-text" onclick={() => { if (savedPath) delete bookmarks[savedPath]; }}>移出常用</button>{/if}
       </div>
@@ -564,7 +565,7 @@
     {/if}
 
     <div class="gpu-actions">
-      <button class="btn btn-secondary btn-sm" onclick={applyGpuOnly} disabled={gpuBusy}>
+      <button use:glassButton class="btn btn-secondary btn-sm" onclick={applyGpuOnly} disabled={gpuBusy}>
         {gpuBusy ? '应用中…' : '立即应用 GPU 设置'}
       </button>
       <button class="btn btn-text btn-sm" onclick={loadGpuStatus} disabled={gpuBusy || scanningGpu}>{scanningGpu ? '检测中…' : '重新检测'}</button>
@@ -609,7 +610,7 @@
         bind:value={aria2Path}
         placeholder="留空自动查找：启动器目录\aria2\aria2c.exe"
       />
-      <button class="btn btn-secondary" onclick={browseAria2}>选择 aria2c.exe</button>
+      <button use:glassButton class="btn btn-secondary" onclick={browseAria2}>选择 aria2c.exe</button>
     </div>
     {#if engineError}
       <p class="tip error" role="alert">{engineError}</p>
@@ -637,8 +638,8 @@
 
   <MyCard collapsible collapsed title="迁移启动设置" subtitle="仅包含内存、垃圾回收器、窗口和进程优先级。账号、路径、自定义参数和网络设置不会迁移。">
     <div class="actions">
-      <button class="btn btn-secondary" disabled={transferring || saving || !$settings} onclick={() => transfer('import')}>导入设置</button>
-      <button class="btn btn-secondary" disabled={transferring || saving || !$settings} onclick={() => transfer('export')}>导出当前设置</button>
+      <button use:glassButton class="btn btn-secondary" disabled={transferring || saving || !$settings} onclick={() => transfer('import')}>导入设置</button>
+      <button use:glassButton class="btn btn-secondary" disabled={transferring || saving || !$settings} onclick={() => transfer('export')}>导出当前设置</button>
       {#if beforeImport}<button class="btn btn-text" disabled={transferring || saving} onclick={undoImport}>撤销导入</button>{/if}
     </div>
     {#if beforeImport}<p class="tip" role="status">已填入导入值，检查后点击「保存启动设置」应用。</p>{/if}
@@ -646,7 +647,7 @@
 
 </div>
 <div class="actions save-row">
-  <button class="btn btn-primary" onclick={save} disabled={saving || transferring || !$settings}>{saving ? '保存中…' : '保存启动设置'}</button>
+  <button use:glassButton={'tinted'} class="btn btn-primary" onclick={save} disabled={saving || transferring || !$settings}>{saving ? '保存中…' : '保存启动设置'}</button>
 </div>
 
 <style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { glass } from '$lib/stores/glass';
+  import { glassDialogs as glass } from '$lib/stores/glass';
   import type { ConfirmProps } from '$lib/glass';
   import Modal from './Modal.svelte';
 

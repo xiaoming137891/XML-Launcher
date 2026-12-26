@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { glassButton } from '$lib/stores/glass';
   import Confirm from '$lib/components/Confirm.svelte';
   import { slideSwitch } from '$lib/fluid-controls';
   import { goto } from '$app/navigation';
@@ -100,7 +101,7 @@
   <MyCard title="启动器更新">
     {#if updates.error}
       <p class="error" role="alert">{updates.error}</p>
-      <button class="btn btn-secondary" onclick={loadUpdateConfig}>重新读取</button>
+      <button use:glassButton class="btn btn-secondary" onclick={loadUpdateConfig}>重新读取</button>
     {:else}
       <p class="muted" role="status">正在读取更新设置…</p>
     {/if}
@@ -108,7 +109,7 @@
 {:else}
   <MyCard title={`${APP_NAME} v${APP_VERSION}`} subtitle="GitHub Releases">
     {#snippet actions()}
-      <button class="btn" class:btn-primary={!hasUpdateAction} class:btn-secondary={hasUpdateAction} onclick={check} disabled={busy || !repository.trim()}>
+      <button use:glassButton={'tinted'} class="btn" class:btn-primary={!hasUpdateAction} class:btn-secondary={hasUpdateAction} onclick={check} disabled={busy || !repository.trim()}>
         <NavIcon name="update" size={14} />
         {updates.task === 'checking' ? '检查中…' : dirty ? '保存并检查更新' : '检查更新'}
       </button>
@@ -136,14 +137,14 @@
                 : `${fmtSize(progress.received)} / ${fmtSize(progress.total || latest.size)}　·　${fmtSize(progress.speed)}/s`} />
           {:else if updates.verified}
             <div class="row gap-12">
-              <button class="btn btn-primary" disabled={busy} onclick={() => (confirmInstall = true)}>
+              <button use:glassButton={'tinted'} class="btn btn-primary" disabled={busy} onclick={() => (confirmInstall = true)}>
                 {updates.task === 'installing' ? '正在重启…' : '安装并重启'}
               </button>
               <span class="success" role="status">文件已通过签名和完整性校验</span>
             </div>
           {:else}
             <div class="row gap-12">
-              <button class="btn btn-primary" disabled={busy} onclick={downloadUpdate}>下载更新</button>
+              <button use:glassButton={'tinted'} class="btn btn-primary" disabled={busy} onclick={downloadUpdate}>下载更新</button>
               <span class="muted">下载后自动校验，由你确认安装。</span>
             </div>
           {/if}
@@ -178,7 +179,7 @@
         <label class="row gap-8 grow">
           <input type="checkbox" role="switch" use:slideSwitch bind:checked={autoCheck} disabled={busy} /> 启动时自动检查更新
         </label>
-        <button class="btn btn-secondary" onclick={save} disabled={busy || !dirty}>
+        <button use:glassButton class="btn btn-secondary" onclick={save} disabled={busy || !dirty}>
           {updates.task === 'saving' ? '保存中…' : '保存设置'}
         </button>
       </div>
@@ -194,7 +195,7 @@
       <div class="fields">
         <div class="field">
           <span>程序文件</span>
-          <button class="btn btn-secondary" onclick={pickExe} disabled={busy}>选择 EXE</button>
+          <button use:glassButton class="btn btn-secondary" onclick={pickExe} disabled={busy}>选择 EXE</button>
           <span class="truncate muted" title={path}>{path || '选择新构建的 XML.exe'}</span>
         </div>
         <div class="field">
@@ -219,7 +220,7 @@
         </div>
         <p class="muted">令牌需有目标仓库的 Contents 读写权限。请按 PCL 使用指南公开修改版源代码并保留原作者署名。</p>
         <div class="row gap-12">
-          <button class="btn btn-secondary" onclick={preview}
+          <button use:glassButton class="btn btn-secondary" onclick={preview}
             disabled={busy || !path || !repository.trim() || !version}>
             {updates.task === 'publishing' ? '正在发布…' : '预览并发布'}
           </button>
@@ -276,8 +277,8 @@
   {#if notes.trim()}<div class="notes">{notes.trim()}</div>{/if}
   <p class="muted">将上传包含仓库地址的 XML.exe 副本和签名清单。请确认已移除敏感信息并满足 PCL 的署名和源码公开要求。</p>
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (confirmPublish = false)}>返回修改</button>
-    <button class="btn btn-primary" disabled={busy} onclick={publish}>确认发布</button>
+    <button use:glassButton class="btn btn-secondary" onclick={() => (confirmPublish = false)}>返回修改</button>
+    <button use:glassButton={'tinted'} class="btn btn-primary" disabled={busy} onclick={publish}>确认发布</button>
   {/snippet}
 </Modal>
 
