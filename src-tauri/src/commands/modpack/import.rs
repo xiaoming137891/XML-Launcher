@@ -214,7 +214,12 @@ fn client_pack(
     let mut choices = ExportOptions::default();
     choices.disabled = true;
     choices.worlds = true;
+    choices.screenshots = true;
+    choices.schematics = true;
     let permitted = |path: &str| {
+        if matches!(path, "options.txt" | "optionsof.txt" | "optionsshaders.txt") {
+            return true;
+        }
         if !allowed(path, true, &choices) {
             return false;
         }
@@ -274,7 +279,7 @@ fn client_pack(
 fn client_version(v: &Value, id: &str) -> AppResult<Manifest> {
     static MC: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-        r"^(?:[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-(?:pre|rc|snapshot)-?[0-9]+)?|[0-9]{2}w[0-9]{2}[a-z])$"
+            r"^(?:[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-(?:pre|rc|snapshot)-?[0-9]+)?|[0-9]{2}w[0-9]{2}[a-z]|[abc][0-9][0-9a-z._-]*|(?:rd|in|inf)-[0-9]+)$"
     ).unwrap()
     });
     static SUFFIX: LazyLock<Regex> = LazyLock::new(|| {
@@ -475,7 +480,7 @@ fn client_version(v: &Value, id: &str) -> AppResult<Manifest> {
         ));
     }
     Ok(Manifest {
-        title: id.to_owned(),
+        title: [field("name"), id].into_iter().find(|s| !s.is_empty()).unwrap_or(id).to_owned(),
         mc,
         loader,
         version,

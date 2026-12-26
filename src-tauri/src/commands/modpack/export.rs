@@ -1,6 +1,8 @@
-use super::{new_output, valid_id};
+use super::manifest::version_id;
+use super::new_output;
 use crate::commands::version;
 use crate::error::{to_resp, ApiResp, AppError, AppResult};
+use crate::models::LocalVersion;
 use crate::util;
 use serde_json::json;
 use std::fs::{self, File};
@@ -12,6 +14,7 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 #[derive(serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ExportOptions {
+    format: ExportFormat,
     name: String,
     revision: String,
     mods: bool,
@@ -19,14 +22,100 @@ pub struct ExportOptions {
     resources: bool,
     shaders: bool,
     pub(super) worlds: bool,
-    screenshots: bool,
-    schematics: bool,
+    pub(super) screenshots: bool,
+    pub(super) schematics: bool,
     game_options: bool,
+}
+
+#[derive(Clone, Copy, Default, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ExportFormat {
+    #[default]
+    Modrinth,
+    Prism,
+    Client,
+}
+
+impl ExportFormat {
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Modrinth => "mrpack",
+            Self::Prism | Self::Client => "zip",
+        }
+    }
+
+    fn write_manifest(
+        self,
+        zip: &mut ZipWriter<File>,
+        name: &str,
+        revision: &str,
+        version: &LocalVersion,
+    ) -> AppResult<&'static str> {
+        let mc = &version.game_version;
+        let loader = match version.loader.as_str() {
+            "" | "vanilla" => None,
+            "fabric" => Some(("fabric-loader", "net.fabricmc.fabric-loader")),
+            "quilt" => Some(("quilt-loader", "org.quiltmc.quilt-loader")),
+            "forge" => Some(("forge", "net.minecraftforge")),
+            "neoforge" => Some(("neoforge", "net.neoforged.neoforge")),
+            _ => return Err(AppError::param("暂不支持导出当前加载器")),
+        };
+        let loader_version = &version.loader_version;
+        if !version_id(mc) || loader.is_some() && !version_id(loader_version) {
+            return Err(AppError::param("未取得游戏或加载器版本，请检查实例后重试"));
+        }
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let (index, manifest, data_prefix) = match self {
+            Self::Modrinth => {
+                let mut deps = json!({"minecraft":mc});
+                if let Some((key, _)) = loader {
+                    deps[key] = json!(loader_version);
+                }
+                (
+                    "modrinth.index.json",
+                    json!({"formatVersion":1,"game":"minecraft","name":name,
+                        "versionId":revision,"files":[],"dependencies":deps}),
+                    "overrides",
+                )
+            }
+            Self::Prism => {
+                zip.start_file("instance.cfg", opts)?;
+                write!(zip, "[General]\nInstanceType=OneSix\nname={name}\n")?;
+                let mut components = vec![json!({"uid":"net.minecraft","version":mc,"important":true})];
+                if let Some((_, uid)) = loader {
+                    components.push(json!({"uid":uid,"version":loader_version}));
+                }
+                zip.add_directory(".minecraft/", opts)?;
+                (
+                    "mmc-pack.json",
+                    json!({"formatVersion":1,"components":components, "name":name, "versionId":revision}),
+                    ".minecraft",
+                )
+            }
+            Self::Client => {
+                let mut profile = json!({"id":"xml-client","clientVersion":mc,
+                    "name":name,"versionId":revision});
+                if loader.is_some() {
+                    profile["loader"] = json!(version.loader);
+                    profile["loaderVersion"] = json!(loader_version);
+                }
+                (
+                    "versions/xml-client/xml-client.json",
+                    profile,
+                    "versions/xml-client",
+                )
+            }
+        };
+        zip.start_file(index, opts)?;
+        zip.write_all(manifest.to_string().as_bytes())?;
+        Ok(data_prefix)
+    }
 }
 
 impl Default for ExportOptions {
     fn default() -> Self {
         Self {
+            format: ExportFormat::default(),
             name: String::new(),
             revision: "1.0.0".into(),
             mods: true,
@@ -70,7 +159,7 @@ pub(super) fn allowed(name: &str, config: bool, choices: &ExportOptions) -> bool
         "screenshots" => choices.screenshots && (file.ends_with(".png") || file.ends_with(".jpg")),
         "schematics" => {
             choices.schematics
-                && [".litematica", ".schematic", ".schem", ".nbt"]
+                && [".litematic", ".litematica", ".schematica", ".schematic", ".schem", ".nbt"]
                     .iter()
                     .any(|ext| file.ends_with(ext))
         }
@@ -112,7 +201,8 @@ pub(super) fn allowed(name: &str, config: bool, choices: &ExportOptions) -> bool
 }
 fn export(
     version_name: String,
-    directory: String,
+    directory: Option<String>,
+    path: Option<String>,
     config: bool,
     options: ExportOptions,
 ) -> AppResult<String> {
@@ -120,10 +210,6 @@ fn export(
         .into_iter()
         .find(|v| v.name == version_name && !v.installing)
         .ok_or_else(|| AppError::param("请选择已经安装完成的版本"))?;
-    let dest = Path::new(&directory);
-    if !dest.is_absolute() || !dest.is_dir() {
-        return Err(AppError::param("请选择有效的目标目录"));
-    }
     let name = if options.name.trim().is_empty() {
         v.name.clone()
     } else {
@@ -143,35 +229,51 @@ fn export(
     {
         return Err(AppError::param("请先退出游戏再导出存档"));
     }
-    let path = dest.join(format!("{}.mrpack", name));
-    let mut deps = json!({"minecraft":v.game_version});
-    if !v.loader.is_empty() && v.loader != "vanilla" {
-        let key = match v.loader.as_str() {
-            "fabric" => "fabric-loader",
-            "quilt" => "quilt-loader",
-            "forge" => "forge",
-            "neoforge" => "neoforge",
-            _ => return Err(AppError::param("当前加载器无法导出为 Modrinth 整合包")),
-        };
-        if !valid_id(&v.loader_version.replace(['.', '+'], "-")) {
-            return Err(AppError::param("未取得加载器版本，请检查版本配置后重试"));
-        }
-        deps[key] = json!(v.loader_version);
+    let extension = options.format.extension();
+    let path = if let Some(path) = path {
+        Path::new(&path).to_path_buf()
+    } else {
+        Path::new(directory.as_deref().unwrap_or_default()).join(format!("{name}.{extension}"))
+    };
+    let valid_path = path.is_absolute() && path.parent().is_some_and(Path::is_dir);
+    let valid_extension = path.extension().and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(extension));
+    let valid_name = path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| {
+        !stem.is_empty() && version::clean_version_name(stem) == stem
+    });
+    if !valid_path || !valid_extension || !valid_name {
+        return Err(AppError::param(format!("请选择有效的 .{extension} 文件路径")));
     }
-    let manifest = json!({"formatVersion":1,"game":"minecraft","name":name,
-        "versionId":revision,"files":[],"dependencies":deps});
     let root = util::version_dir(&v.name);
-    let output = new_output(&path)?;
+    write_archive(&path, &root, &v, &name, revision, config, &options)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+fn write_archive(
+    path: &Path,
+    root: &Path,
+    version: &LocalVersion,
+    name: &str,
+    revision: &str,
+    config: bool,
+    options: &ExportOptions,
+) -> AppResult<()> {
+    if path.symlink_metadata().is_ok() {
+        return Err(AppError::param("目标已有同名文件，请换个文件名"));
+    }
+    // The file can be saved inside a packed folder like resourcepacks. Staging
+    // with a hidden filename keeps it out of the archive regardless of path aliases.
+    let staged = path.with_file_name(format!(".xml-export-{}.part", uuid::Uuid::new_v4()));
+    let output = new_output(&staged)?;
     let result = (|| -> AppResult<()> {
         let mut zip = ZipWriter::new(output);
         let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-        zip.start_file("modrinth.index.json", opts)?;
-        zip.write_all(manifest.to_string().as_bytes())?;
+        let prefix = options.format.write_manifest(&mut zip, name, revision, version)?;
         if options.game_options {
             for filename in ["options.txt", "optionsof.txt", "optionsshaders.txt"] {
                 let file = root.join(filename);
                 if file.is_file() && !file.is_symlink() {
-                    zip.start_file(format!("overrides/{filename}"), opts)?;
+                    zip.start_file(format!("{prefix}/{filename}"), opts)?;
                     std::io::copy(&mut File::open(file)?, &mut zip)?;
                 }
             }
@@ -206,30 +308,43 @@ fn export(
                     .map_err(|_| AppError::param("文件不在版本目录内"))?
                     .to_string_lossy()
                     .replace('\\', "/");
-                if entry.path() == path || !allowed(&rel, config, &options) {
+                if !allowed(&rel, config, options) {
                     continue;
                 }
-                zip.start_file(
-                    format!("overrides/{rel}"),
-                    opts.compression_method(CompressionMethod::Stored),
-                )?;
+                let size = entry.metadata().map_err(|e| AppError::inner(e.to_string()))?.len();
+                let stored = opts.compression_method(CompressionMethod::Stored).large_file(size >= u32::MAX.into());
+                zip.start_file(format!("{prefix}/{rel}"), stored)?;
                 std::io::copy(&mut File::open(entry.path())?, &mut zip)?;
             }
         }
         zip.finish()?.sync_all()?;
-        Ok(())
+        commit_archive(&staged, path)
     })();
-    if let Err(e) = result {
-        let _ = fs::remove_file(&path);
-        return Err(e);
+    let _ = fs::remove_file(&staged);
+    result
+}
+
+fn commit_archive(staged: &Path, path: &Path) -> AppResult<()> {
+    // On file systems with hard links we can commit without copying the ZIP.
+    // File::create_new also protects against a concurrent save during fallback.
+    if fs::hard_link(staged, path).is_ok() {
+        return Ok(());
     }
-    Ok(path.to_string_lossy().into_owned())
+    let mut input = File::open(staged)?;
+    let mut output = new_output(path)?;
+    if let Err(error) = std::io::copy(&mut input, &mut output).and_then(|_| output.sync_all()) {
+        drop(output);
+        let _ = fs::remove_file(path);
+        return Err(error.into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn export_modpack(
     version: String,
-    directory: String,
+    directory: Option<String>,
+    path: Option<String>,
     include_config: bool,
     options: Option<ExportOptions>,
 ) -> ApiResp<String> {
@@ -238,6 +353,7 @@ pub async fn export_modpack(
             export(
                 version,
                 directory,
+                path,
                 include_config,
                 options.unwrap_or_default(),
             )
@@ -250,6 +366,76 @@ pub async fn export_modpack(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exported_formats_are_importable() {
+        let directory = std::env::temp_dir().join(format!("xml-export-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&directory).unwrap();
+        let work = super::super::Scratch(directory);
+        let instance = work.0.join("instance");
+        for (file, content) in [
+            ("mods/sample.jar", "mod"),
+            ("resourcepacks/example.zip", "resources"),
+            ("saves/example/level.dat", "world"),
+            ("screenshots/view.png", "image"),
+            ("schematics/build.litematic", "structure"),
+            ("options.txt", "options"),
+            ("logs/latest.log", "private"),
+        ] {
+            let file = instance.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content).unwrap();
+        }
+        let version = LocalVersion {
+            profile: Default::default(),
+            name: "Source".into(),
+            id: "source".into(),
+            game_version: "1.21.1".into(),
+            main_class: String::new(),
+            loader: "fabric".into(),
+            loader_version: "0.16.10".into(),
+            jar: String::new(),
+            inherits_from: String::new(),
+            kind: "release".into(),
+            icon: String::new(),
+            mods: 1,
+            size: 0,
+            has_jar: true,
+            installing: false,
+        };
+        for (index, format) in [ExportFormat::Modrinth, ExportFormat::Prism, ExportFormat::Client]
+            .into_iter().enumerate()
+        {
+            let output = instance.join("resourcepacks").join(format!("chosen.{0}", format.extension()));
+            let options = ExportOptions {
+                format,
+                worlds: true,
+                screenshots: true,
+                schematics: true,
+                game_options: true,
+                ..Default::default()
+            };
+            write_archive(&output, &instance, &version, "整合包名称", "1.0.0", false, &options).unwrap();
+            assert!(write_archive(&output, &instance, &version, "同名文件", "1.0.0", false, &options).is_err());
+            let unpacked = work.0.join(format!("unpacked-{index}"));
+            let loaded = super::super::unpack(&output, &unpacked, false).unwrap();
+            assert_eq!(loaded.title, "整合包名称");
+            assert_eq!(loaded.mc, "1.21.1");
+            assert_eq!(loaded.loader, "fabric");
+            assert_eq!(loaded.version, "0.16.10");
+            let data = &loaded.folders[0];
+            assert!(data.join("mods/sample.jar").is_file());
+            assert!(data.join("resourcepacks/example.zip").is_file());
+            assert!(data.join("saves/example/level.dat").is_file());
+            assert!(data.join("screenshots/view.png").is_file());
+            assert!(data.join("schematics/build.litematic").is_file());
+            assert!(data.join("options.txt").is_file());
+            assert!(!data.join("logs/latest.log").exists());
+            assert!(!data.join("resourcepacks").join(output.file_name().unwrap()).exists());
+            fs::remove_file(output).unwrap();
+        }
+    }
+
     #[test]
     fn export_is_allowlisted() {
         let allowed = |path, config| super::allowed(path, config, &ExportOptions::default());

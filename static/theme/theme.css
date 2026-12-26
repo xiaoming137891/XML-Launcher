@@ -100,9 +100,23 @@ html[data-ui-enabled='true'] .app-root {
   z-index: 1;
 }
 
-/* 旧磨砂偏好只影响悬浮提示和下载进度。液态玻璃控件自行管理材质。 */
+/* 只在小面积工具栏上显示磨砂。内容区保留实色供长时间阅读。 */
 @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
-  html[data-ui-category='glass']:not([data-ui-fallback='solid']) :is(.hint, .download-dock > .panel):not(:where([data-xml-glass], [data-xml-glass] *)) {
+  html[data-ui-category='glass']:not([data-ui-has-image]) body {
+    background-image: linear-gradient(128deg,
+      color-mix(in srgb, var(--bg) 76%, var(--primary)),
+      var(--bg) 55%,
+      color-mix(in srgb, var(--bg) 89%, var(--primary)));
+  }
+  html[data-ui-category='glass']:not([data-ui-fallback='solid'])
+    :is(.titlebar > nav, .version-toolbar, .detail-footer, .download-dock > .panel) {
+    --surface: color-mix(in srgb, var(--content-solid) 63%, var(--ui-panel));
+    --frost: blur(min(var(--ui-blur), 20px)) saturate(1.18);
+    background: var(--surface);
+    box-shadow: var(--glass-inset), var(--shadow-1);
+    backdrop-filter: var(--frost);
+  }
+  html[data-ui-category='glass']:not([data-ui-fallback='solid']) :is(.hint, .download-dock > .panel) {
     --frost: blur(var(--ui-blur)) saturate(1.18);
   }
 }

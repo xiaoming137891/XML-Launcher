@@ -4,6 +4,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { arrowFocus } from '$lib/motion';
   import MyCard from '$lib/components/MyCard.svelte';
+  import HomeLayoutEditor from './HomeLayoutEditor.svelte';
   import HomeSettings from './HomeSettings.svelte';
   import Confirm from '$lib/components/Confirm.svelte';
   import { hint } from '$lib/stores/app';
@@ -17,31 +18,6 @@
     { value: 'comfortable', label: '宽松', row: 60, gap: 20 }
   ] as const;
   type FillMode = 'cover' | 'contain' | 'stretch' | 'tile';
-
-  interface IconSlot {
-    key: string;
-    label: string;
-    group: string;
-  }
-
-  const ICON_SLOTS: IconSlot[] = [
-    { key: 'avatar', label: '标题栏标志', group: '标题栏' },
-    { key: 'primary', label: '主按钮图标', group: '按钮' },
-    { key: 'side1', label: '启动游戏', group: '导航栏' },
-    { key: 'side2', label: '资源下载', group: '导航栏' },
-    { key: 'side3', label: '版本选择', group: '导航栏' },
-    { key: 'side4', label: '版本设置', group: '导航栏' },
-    { key: 'side5', label: '联机', group: '导航栏' },
-    { key: 'side6', label: '日志帮助', group: '导航栏' },
-    { key: 'side7', label: '皮肤', group: '导航栏' },
-    { key: 'side8', label: '启动器设置', group: '导航栏' },
-    { key: 'tab1', label: '账号', group: '设置选项卡' },
-    { key: 'tab2', label: 'Java', group: '设置选项卡' },
-    { key: 'tab3', label: '启动', group: '设置选项卡' },
-    { key: 'tab4', label: '更新', group: '设置选项卡' },
-    { key: 'tab5', label: '个性化', group: '设置选项卡' },
-    { key: 'tab6', label: '关于', group: '设置选项卡' }
-  ];
 
   const FILL_MODES: Array<{ key: FillMode; label: string }> = [
     { key: 'cover', label: '铺满' },
@@ -71,6 +47,7 @@
   let theme = $state.raw<any>(null);
   let ready = $state(false);
   let glassSupported = $state(true);
+  let browsingCategory = $state<UiCategory>('solid');
   let activeCategory = $state<UiCategory>('glass');
   let mode = $state<UiMode>('system');
   let presets = $state<{ glass: any[]; solid: any[] }>({ glass: [], solid: [] });
@@ -81,30 +58,14 @@
   let unsubscribe: (() => void) | undefined;
   let disposed = false;
   let templateName = $state('');
-  let previewText = $state('');
   let loadError = $state('');
   let saving = $state(false);
   let confirmReset = $state(false);
   let templateToDelete = $state<{ id: string; name: string } | null>(null);
 
   let bgInput = $state<HTMLInputElement | null>(null);
-  let iconInput = $state<HTMLInputElement | null>(null);
-  let pendingIconSlot = '';
-
-  let canvasEl = $state<HTMLCanvasElement | null>(null);
-  let ctx: CanvasRenderingContext2D | null = null;
-  let drawPointer: number | null = null;
-  let previousPoint: { x: number; y: number } | undefined;
-  let brushColor = $state('#4a9eff');
-  let brushSize = $state(6);
-  let eraser = $state(false);
-  let drawSelect = $state('side1');
-  let undoStack: ImageData[] = [];
-  let undoCount = $state(0);
-
   const activePresets = $derived(activeCategory === 'glass' ? presets.glass : presets.solid);
-  const featuredPresets = $derived(presets.solid.filter(p => p.featured));
-  const classicPresets = $derived(activePresets.filter(p => !p.featured));
+  const browsingPresets = $derived(presets[browsingCategory]);
   const currentName = $derived(theme?.enabled ? currentPreset()?.name || '自定义' : '默认配色');
 
   const solidBaseValue = $derived.by(() => {
@@ -131,12 +92,6 @@
     return resolvedMode === 'light' ? p.light.dim : p.dark.dim;
   });
 
-  const autoPrimary = $derived.by(() => {
-    const p = currentPreset();
-    if (!p) return '#4a9eff';
-    return resolvedMode === 'light' ? p.light.primary : p.dark.primary;
-  });
-
   const bgColorValue = $derived.by(() => {
     if (!theme) return '#1e1e2e';
     if (theme.background.customColor && theme.background.color) return theme.background.color;
@@ -147,11 +102,6 @@
 
   const textColorValue = $derived(theme?.typography?.textColor || autoTextColor);
   const dimColorValue = $derived(theme?.typography?.dimColor || autoDimColor);
-  const navTextValue = $derived(theme?.navigation?.textColor || textColorValue);
-  const navDimValue = $derived(theme?.navigation?.dimColor || dimColorValue);
-  const navActiveValue = $derived(theme?.navigation?.activeColor || autoPrimary);
-  const accentValue = $derived(theme?.navigation?.accentColor || autoPrimary);
-
   onMount(async () => {
     api = (window as any).XiaomingTheme;
     if (!api) {
@@ -180,13 +130,13 @@
       loadError = '读取外观配置失败，请重新打开个性化设置。';
       return;
     }
+    if (theme.enabled) browsingCategory = activeCategory;
     ready = true;
   });
 
   onDestroy(() => {
     disposed = true;
     unsubscribe?.();
-    stopDrawing();
   });
 
   function syncFromApi() {
@@ -216,10 +166,6 @@
     templates = api.getTemplates();
     activeCategory = theme.category;
     mode = theme.mode;
-  }
-
-  function labelOf(slot: string): string {
-    return ICON_SLOTS.find((s) => s.key === slot)?.label || '图标';
   }
 
   function inputValue(e: Event): string {
@@ -252,15 +198,6 @@
 
   function setDensity(density: Density) {
     if (theme.density !== density) theme = api.setPreferences({ density });
-  }
-
-  function selectCategory(category: UiCategory) {
-    if (category === activeCategory && theme.enabled) return;
-    rememberTheme();
-    theme = api.setCategory(category);
-    templates = api.getTemplates();
-    activeCategory = theme.category;
-    mode = theme.mode;
   }
 
   function selectPreset(id: string, category: UiCategory = activeCategory) {
@@ -356,10 +293,6 @@
     theme = api.updateTypography({ [key]: value });
   }
 
-  function updateNavigation(key: string, value: string | number) {
-    theme = api.updateNavigation({ [key]: value });
-  }
-
   function hexLuminance(hex: string): number {
     const h = String(hex || '').replace('#', '');
     if (h.length !== 6) return 0.5;
@@ -434,154 +367,6 @@
     hint('info', '文字颜色已恢复为跟随预设');
   }
 
-  /* ---------------- 自定义图标 ---------------- */
-  function pickIcon(slot: string) {
-    pendingIconSlot = slot;
-    iconInput?.click();
-  }
-
-  async function onIconFile(e: Event) {
-    const input = e.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file || !pendingIconSlot) return;
-    const slot = pendingIconSlot;
-    pendingIconSlot = '';
-    try {
-      const data = await api.readImage(file, {
-        maxSize: 512,
-        mime: 'image/png',
-        limitBytes: api.maxImageBytes.icon
-      });
-      theme = api.setIcon(slot, data);
-      hint('success', `已设置${labelOf(slot)}`);
-    } catch (err) {
-      hint('error', err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  function resetIcon(slot: string) {
-    theme = api.resetIcon(slot);
-    hint('info', `${labelOf(slot)}已恢复默认`);
-  }
-
-  /* ---------------- 简易画板 ---------------- */
-  function initCanvas() {
-    if (!canvasEl) return;
-    ctx = canvasEl.getContext('2d');
-    if (!ctx) {
-      hint('error', '无法初始化画板，请重新打开个性化设置。');
-      return;
-    }
-    ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    undoStack = [];
-    undoCount = 0;
-  }
-
-  function pushUndo() {
-    if (!ctx || !canvasEl) return;
-    undoStack.push(ctx.getImageData(0, 0, canvasEl.width, canvasEl.height));
-    if (undoStack.length > 20) undoStack.shift();
-    undoCount = undoStack.length;
-  }
-
-  function startDraw(e: PointerEvent) {
-    const el = canvasEl;
-    if (!ctx || !el || e.button !== 0 || !e.isPrimary || drawPointer !== null) return;
-    e.preventDefault();
-    try {
-      el.setPointerCapture(e.pointerId);
-    } catch {
-      return;
-    }
-    el.focus({ preventScroll: true });
-    drawPointer = e.pointerId;
-    pushUndo();
-    ctx.strokeStyle = brushColor;
-    ctx.globalCompositeOperation = eraser ? 'destination-out' : 'source-over';
-    ctx.lineWidth = brushSize;
-    moveDraw(e);
-  }
-
-  function moveDraw(e: PointerEvent) {
-    const el = canvasEl;
-    if (!ctx || !el || drawPointer !== e.pointerId) return;
-    const rect = el.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    // 仅绘制本批增量，避免每次移动都重复描画整条路径。
-    const points = e.getCoalescedEvents?.();
-    ctx.beginPath();
-    if (previousPoint) ctx.moveTo(previousPoint.x, previousPoint.y);
-    for (const sample of points?.length ? points : [e]) {
-      const x = (sample.clientX - rect.left) * el.width / rect.width;
-      const y = (sample.clientY - rect.top) * el.height / rect.height;
-      const inside = x >= 0 && y >= 0 && x <= el.width && y <= el.height;
-      if (previousPoint) ctx.lineTo(x, y);
-      else if (inside) {
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + .01, y);
-      }
-      // 保留捕获，越界后重新落笔，不能跨过画布连出一条直线。
-      previousPoint = inside ? { x, y } : undefined;
-    }
-    ctx.stroke();
-  }
-
-  function endDraw(e: PointerEvent) {
-    if (e.pointerId !== drawPointer) return;
-    if (e.type === 'pointerup') moveDraw(e);
-    stopDrawing();
-  }
-
-  function stopDrawing() {
-    const id = drawPointer;
-    if (id === null) return;
-    drawPointer = null;
-    previousPoint = undefined;
-    if (ctx) ctx.globalCompositeOperation = 'source-over';
-    if (canvasEl?.hasPointerCapture(id)) canvasEl.releasePointerCapture(id);
-  }
-
-  function drawShortcut(e: KeyboardEvent) {
-    if (e.defaultPrevented || e.isComposing || !canvasEl || e.target !== canvasEl) return;
-    if (e.repeat && e.key === 'Escape') {
-      e.preventDefault();
-      return;
-    }
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
-      e.preventDefault();
-      undoDraw();
-    } else if (drawPointer !== null && e.key === 'Escape') {
-      e.preventDefault();
-      undoDraw();
-    }
-  }
-
-  function undoDraw() {
-    if (!ctx || undoStack.length === 0) return;
-    stopDrawing();
-    const image = undoStack.pop();
-    if (image) ctx.putImageData(image, 0, 0);
-    undoCount = undoStack.length;
-  }
-
-  function clearCanvas() {
-    if (!ctx || !canvasEl) return;
-    stopDrawing();
-    pushUndo();
-    ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
-  }
-
-  function applyDrawing(slot: string) {
-    if (!canvasEl) return;
-    const data = canvasEl.toDataURL('image/png');
-    theme = api.setIcon(slot, data);
-    hint('success', `画作已应用到${labelOf(slot)}`);
-  }
-
-  /* ---------------- 模板 ---------------- */
   function saveTemplate() {
     const name = templateName.trim();
     if (!name) {
@@ -639,20 +424,14 @@
 
   async function resetAll() {
     confirmReset = false;
-    stopDrawing();
     theme = await api.reset();
     previousTheme = null;
     templates = api.getTemplates();
     activeCategory = theme.category;
     mode = theme.mode;
-    undoStack = [];
-    undoCount = 0;
-    if (ctx) initCanvas();
     hint('success', '已恢复默认设置');
   }
 </script>
-
-<svelte:window onblur={stopDrawing} onkeydowncapture={drawShortcut} />
 
 {#snippet paletteButton(p: any, category: UiCategory)}
   {@const palette = p[resolvedMode]}
@@ -665,7 +444,7 @@
     onclick={() => { if (!selected) selectPreset(p.id, category); }}
   >
     <span
-      aria-hidden="true" class="swatch"
+      aria-hidden="true" class="swatch" class:glass-sample={category === 'glass'}
       style:--sample-base={palette.base}
       style:--sample-panel={palette.panel}
       style:--sample-text={palette.text}
@@ -683,16 +462,27 @@
 
 {#if ready && theme}
   <div class="stack">
-    <MyCard title="主题模板">
+    <MyCard title="主题配色">
       {#snippet actions()}
         <button class="btn btn-text" disabled={!previousTheme} onclick={undoTheme}>撤销切换</button>
         <button class="btn btn-secondary btn-sm" disabled={!theme.enabled} onclick={restoreOriginal}>恢复默认配色</button>
       {/snippet}
-      <div class="preset-grid" role="group" aria-label="内置主题" use:arrowFocus={'horizontal'}>
-        {#each featuredPresets as p (p.id)}
-          {@render paletteButton(p, 'solid')}
+      <div class="seg category-seg" role="group" aria-label="配色系列" use:slideSelection use:arrowFocus={'horizontal'}>
+        <button class:active={browsingCategory === 'solid'} aria-pressed={browsingCategory === 'solid'}
+          onclick={() => browsingCategory = 'solid'}>纯色</button>
+        <button class:active={browsingCategory === 'glass'} aria-pressed={browsingCategory === 'glass'}
+          onclick={() => browsingCategory = 'glass'}>磨砂玻璃</button>
+      </div>
+      <div class="preset-grid" role="group" aria-label={browsingCategory === 'glass' ? '磨砂玻璃配色' : '纯色配色'}
+        use:arrowFocus={'horizontal'}>
+        {#each browsingPresets as p (p.id)}
+          {@render paletteButton(p, browsingCategory)}
         {/each}
       </div>
+      {#if browsingCategory === 'glass'}
+        <p class="tip">无需设置背景图片。磨砂主题会显示半透明的导航和浮动面板。</p>
+        {#if !glassSupported}<p class="warn-text" role="status">当前设备不支持背景模糊。配色仍可使用。</p>{/if}
+      {/if}
       <p class="tip" role="status">
         当前为{currentName} · {resolvedMode === 'light' ? '浅色' : '深色'}。切换配色会保留背景图、图标和字体。
       </p>
@@ -763,26 +553,8 @@
       {/if}
     </MyCard>
 
+    <HomeLayoutEditor />
     <HomeSettings />
-
-    <MyCard title="经典配色" subtitle="磨砂与纯色系列" collapsible collapsed>
-      <div class="seg category-seg" role="group" aria-label="经典配色系列" use:slideSelection use:arrowFocus={'horizontal'}>
-        <button class:active={activeCategory === 'glass'} aria-pressed={activeCategory === 'glass'} onclick={() => selectCategory('glass')}>
-          磨砂
-        </button>
-        <button class:active={activeCategory === 'solid'} aria-pressed={activeCategory === 'solid'} onclick={() => selectCategory('solid')}>
-          纯色
-        </button>
-      </div>
-      <div class="preset-grid classic" role="group" aria-label="经典配色" use:arrowFocus={'horizontal'}>
-        {#each classicPresets as p (p.id)}
-          {@render paletteButton(p, activeCategory)}
-        {/each}
-      </div>
-      {#if activeCategory === 'glass' && !glassSupported && theme.enabled}
-        <p class="warn-text" role="status">当前设备不支持磨砂效果，提示和下载面板将使用纯色背景。</p>
-      {/if}
-    </MyCard>
 
     <MyCard collapsible collapsed
       title={activeCategory === 'glass' ? '磨砂与边框' : '面板颜色'}
@@ -1049,188 +821,13 @@
       </p>
     </MyCard>
 
-    <MyCard title="导航与强调色" subtitle="导航文字、选中标记和主色" collapsible collapsed>
-      <div class="grid-2">
-        <div class="field">
-          <div class="field-head"><span>导航文字颜色</span><span class="value mono">{navTextValue}</span></div>
-          <div class="row">
-            <input
-              class="color-input"
-              type="color"
-              aria-label="导航文字颜色"
-              value={navTextValue}
-              oninput={(e) => updateNavigation('textColor', inputValue(e))}
-            />
-            <button class="btn btn-text" onclick={() => updateNavigation('textColor', '')}>跟随文字</button>
-          </div>
-        </div>
-        <div class="field">
-          <div class="field-head"><span>导航说明颜色</span><span class="value mono">{navDimValue}</span></div>
-          <div class="row">
-            <input
-              class="color-input"
-              type="color"
-              aria-label="导航说明颜色"
-              value={navDimValue}
-              oninput={(e) => updateNavigation('dimColor', inputValue(e))}
-            />
-            <button class="btn btn-text" onclick={() => updateNavigation('dimColor', '')}>跟随文字</button>
-          </div>
-        </div>
-        <div class="field">
-          <div class="field-head"><span>选中文字颜色</span><span class="value mono">{navActiveValue}</span></div>
-          <div class="row">
-            <input
-              class="color-input"
-              type="color"
-              aria-label="选中文字颜色"
-              value={navActiveValue}
-              oninput={(e) => updateNavigation('activeColor', inputValue(e))}
-            />
-            <button class="btn btn-text" onclick={() => updateNavigation('activeColor', '')}>跟随主色</button>
-          </div>
-        </div>
-        <div class="field">
-          <div class="field-head"><span>主题主色</span><span class="value mono">{accentValue}</span></div>
-          <div class="row">
-            <input
-              class="color-input"
-              type="color"
-              aria-label="主题主色"
-              value={accentValue}
-              oninput={(e) => updateNavigation('accentColor', inputValue(e))}
-            />
-            <button class="btn btn-text" onclick={() => updateNavigation('accentColor', '')}>跟随预设</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="field">
-        <div class="field-head"><span>导航项背景浓度</span><span class="value">{pct(theme.navigation.itemBg)}</span></div>
-        <input
-          class="range"
-          type="range"
-          min="0"
-          max="0.6"
-          step="0.02"
-          aria-label="导航项背景浓度"
-          aria-valuetext={pct(theme.navigation.itemBg)}
-          value={theme.navigation.itemBg}
-          oninput={(e) => updateNavigation('itemBg', numberValue(e))}
-        />
-      </div>
-      <p class="tip">
-        主色会同时影响按钮、进度条、选中状态等强调元素。
-        导航项背景浓度可以让设置选项卡在复杂背景下更清晰。
-      </p>
-    </MyCard>
-
-    <MyCard title="自定义图标" subtitle="替换标题栏、操作按钮和导航图标" collapsible collapsed>
-      <input
-        bind:this={iconInput}
-        class="hidden-input"
-        type="file"
-        accept="image/*"
-        onchange={onIconFile}
-      />
-      <div class="icon-grid">
-        {#each ICON_SLOTS as s (s.key)}
-          <div class="icon-slot">
-            <div class="slot-preview">
-              {#if theme.icons[s.key]}
-                <img src={theme.icons[s.key]} alt="" />
-              {:else}
-                <span class="slot-empty">默认</span>
-              {/if}
-            </div>
-            <div class="slot-info">
-              <span class="slot-label">{s.label}</span>
-              <span class="slot-group">{s.group}</span>
-            </div>
-            <div class="slot-actions">
-              <button class="btn btn-secondary btn-sm" aria-label={`选择${s.label}`} onclick={() => pickIcon(s.key)}>选择</button>
-              {#if theme.icons[s.key]}
-                <button class="btn btn-text" aria-label={`将${s.label}恢复默认`} onclick={() => resetIcon(s.key)}>恢复默认</button>
-              {/if}
-            </div>
-          </div>
-        {/each}
-      </div>
-    </MyCard>
-
-    <details class="drawing" ontoggle={e => { if (e.currentTarget.open && !ctx) initCanvas(); }}>
-      <summary>绘制图标</summary>
-      <div class="draw-layout">
-        <div class="canvas-wrap">
-          <canvas
-            bind:this={canvasEl}
-            aria-label="本地画板，按 Ctrl+Z 撤销上一笔"
-            tabindex="-1"
-            width="256"
-            height="256"
-            onpointerdown={startDraw}
-            onpointermove={moveDraw}
-            onpointerup={endDraw}
-            onpointercancel={endDraw}
-            onlostpointercapture={endDraw}
-          ></canvas>
-        </div>
-
-        <div class="draw-controls">
-          <div class="field">
-            <div class="field-head"><span>画笔颜色</span><span class="value mono">{brushColor}</span></div>
-            <input class="color-input" type="color" aria-label="画笔颜色" bind:value={brushColor} />
-          </div>
-
-          <div class="field">
-            <div class="field-head"><span>笔刷大小</span><span class="value">{brushSize} px</span></div>
-            <input class="range" type="range" aria-label="笔刷大小" aria-valuetext={`${brushSize} px`} min="1" max="40" step="1" bind:value={brushSize} />
-          </div>
-
-          <label class="check-row">
-            <input type="checkbox" bind:checked={eraser} />
-            橡皮擦
-          </label>
-
-          <div class="row">
-            <button class="btn btn-secondary btn-sm" onclick={undoDraw} disabled={undoCount === 0}>撤销</button>
-            <button class="btn btn-secondary btn-sm" onclick={clearCanvas}>清空</button>
-          </div>
-
-          <div class="row wrap">
-            <button class="btn btn-secondary btn-sm" onclick={() => applyDrawing('avatar')}>用作头像</button>
-            <button class="btn btn-secondary btn-sm" onclick={() => applyDrawing('primary')}>用作主按钮图标</button>
-          </div>
-
-          <div class="row">
-            <select class="select grow" aria-label="画作应用位置" bind:value={drawSelect}>
-              {#each ICON_SLOTS.filter((s) => s.key !== 'avatar' && s.key !== 'primary') as s (s.key)}
-                <option value={s.key}>{s.group} · {s.label}</option>
-              {/each}
-            </select>
-            <button class="btn btn-secondary btn-sm" onclick={() => applyDrawing(drawSelect)}>应用</button>
-          </div>
-
-          <p class="tip">画板仅在本地运行。绘制时按 Esc 取消本笔，按 Ctrl+Z 撤销。</p>
-        </div>
-      </div>
-    </details>
-
-    <MyCard title="提示预览" collapsible collapsed>
-      <form class="preview-actions" onsubmit={(e) => { e.preventDefault(); hint('info', previewText.trim() || '这是提示样式预览'); }}>
-        <input class="input preview-input" bind:value={previewText} maxlength="120" aria-label="预览提示内容" placeholder="输入提示内容" />
-        <button class="btn btn-secondary btn-sm" type="submit">预览提示</button>
-        <button class="btn btn-text btn-sm" type="button" onclick={() => (previewText = '')} disabled={!previewText}>清空输入</button>
-      </form>
-    </MyCard>
-
     <div class="actions">
       <button class="btn btn-primary" onclick={saveNow} disabled={saving}>{saving ? '保存中…' : '保存外观设置'}</button>
       <button class="btn btn-text" onclick={() => (confirmReset = true)}>重置外观</button>
     </div>
   </div>
   <Confirm open={confirmReset} title="恢复默认外观？"
-    description="自定义背景、图标、个人模板和画板内容将被清除。界面密度恢复标准，液态玻璃关闭。此操作无法撤销。"
+    description="自定义背景、图标和个人模板将被清除。界面密度恢复标准，液态玻璃关闭。此操作无法撤销。"
     confirmLabel="恢复默认" onCancel={() => confirmReset = false} onConfirm={resetAll} />
   <Confirm open={templateToDelete !== null} title="删除外观模板？"
     description={`将永久删除模板「${templateToDelete?.name || ''}」。当前外观保持不变。`}
@@ -1245,8 +842,6 @@
   .stack { display: flex; flex-direction: column; gap: var(--section-gap); container-type: inline-size; }
   .loading { padding: 30px 0; text-align: center; color: var(--text-dim); font-size: var(--fs-label); }
 
-  .preview-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .preview-input { min-width: 0; flex: 1 1 14em; }
   .tip { color: var(--text-dim); font-size: var(--fs-caption); margin: 9px 0 0; line-height: 1.6; }
   .warn-text {
     margin: 9px 0 0;
@@ -1311,12 +906,11 @@
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: var(--space-sm);
   }
-  .classic { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8em), 1fr)); }
   @container (max-width: 45em) {
-    .preset-grid:not(.classic) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .preset-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   @container (max-width: 25em) {
-    .preset-grid:not(.classic) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .preset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .preset-card {
     display: grid;
@@ -1339,6 +933,13 @@
     padding: 7px;
     border-radius: calc(var(--radius-sm) - 4px);
     background: var(--sample-base);
+  }
+  .swatch.glass-sample {
+    background: linear-gradient(125deg, var(--sample-base) 12%, var(--sample-accent) 52%, var(--sample-base) 88%);
+  }
+  .glass-sample :is(.sample-menu, .sample-list) {
+    background: color-mix(in srgb, var(--sample-panel) 60%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--sample-text) 22%, transparent);
   }
   .sample-menu, .sample-list {
     display: grid;
@@ -1367,7 +968,10 @@
     text-align: center;
   }
   .check { color: var(--selected); font-weight: 700; }
-  @media (prefers-contrast: more), (forced-colors: active) {
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .swatch.glass-sample { background: var(--sample-base); }
+    .glass-sample :is(.sample-menu, .sample-list) { background: var(--sample-panel); }
+
     .preset-card.active { outline: 2px solid currentColor; outline-offset: -3px; }
     .sample-menu::after, .sample-list::after { opacity: 1; }
   }
@@ -1387,8 +991,6 @@
   .row { display: flex; align-items: center; gap: 8px; }
   .row.wrap { flex-wrap: wrap; }
   .grow { flex: 1; min-width: 0; }
-  .check-row { display: flex; align-items: center; gap: 8px; font-size: var(--fs-label); color: var(--text-dim); }
-  .check-row input { accent-color: var(--primary); }
 
   .hidden-input { display: none; }
   .bg-preview {
@@ -1409,76 +1011,6 @@
     color: var(--text-dim);
     font-size: var(--fs-caption);
   }
-
-  .icon-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17em), 1fr));
-    gap: 9px;
-  }
-  .icon-slot {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 9px;
-    border-radius: 9px;
-    background: var(--bg-deep);
-    border: 1px solid var(--border);
-  }
-  .slot-preview {
-    width: max(40px, 2em);
-    aspect-ratio: 1;
-    flex: none;
-    border-radius: 8px;
-    overflow: hidden;
-    background: var(--card);
-    border: 1px solid var(--border);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .slot-preview img { width: 100%; height: 100%; object-fit: contain; }
-  .slot-empty { font-size: var(--fs-caption); color: var(--text-dim); }
-  .slot-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .slot-label { font-size: var(--fs-label); color: var(--text); }
-  .slot-group { font-size: var(--fs-caption); color: var(--text-dim); }
-  .slot-actions { display: flex; flex-direction: column; gap: 3px; align-items: flex-end; }
-
-  .drawing { background: var(--content-solid); border-radius: var(--radius); box-shadow: var(--shadow-1); }
-  .drawing summary {
-    font-size: var(--fs-heading);
-    font-weight: 600;
-    padding: var(--space-md) var(--panel-pad);
-    cursor: pointer;
-    border-radius: inherit;
-  }
-  .drawing summary:hover { color: var(--primary-dim); }
-  .draw-layout { padding: 0 var(--panel-pad) var(--panel-pad); display: flex; gap: var(--section-gap); align-items: flex-start; flex-wrap: wrap; }
-  .canvas-wrap {
-    width: 256px;
-    height: 256px;
-    flex: 0 0 256px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background-color: var(--paper);
-    --square: color-mix(in srgb, var(--ink) 8%, transparent);
-    background-image:
-      linear-gradient(45deg, var(--square) 25%, transparent 25%),
-      linear-gradient(-45deg, var(--square) 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, var(--square) 75%),
-      linear-gradient(-45deg, transparent 75%, var(--square) 75%);
-    background-size: 16px 16px;
-    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
-    overflow: hidden;
-  }
-  .canvas-wrap canvas {
-    display: block;
-    width: 100%;
-    height: 100%;
-    cursor: crosshair;
-    touch-action: none;
-  }
-  .draw-controls { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 10px; }
-  .draw-controls .field { margin-top: 0; }
 
   .template-list { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; }
   .template-row {

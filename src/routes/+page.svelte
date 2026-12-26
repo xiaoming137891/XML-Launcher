@@ -9,6 +9,8 @@
   import { importPack } from '$lib/modpacks';
   import GameUpdateNotice from '$lib/components/GameUpdateNotice.svelte';
   import HomeNotice from '$lib/components/HomeNotice.svelte';
+  import SmallAction from '$lib/components/SmallAction.svelte';
+  import { home } from '$lib/stores/home';
   import { foldLayout } from '$lib/motion';
   import { onMount, onDestroy, tick } from 'svelte';
   import { goto } from '$app/navigation';
@@ -51,6 +53,21 @@
   function glassTools(node: HTMLElement) {
     return $glass?.mountTools(node, libraryTools);
   }
+
+  const versionTools: ToolsProps = {
+    label: '版本操作',
+    size: 'sm',
+    items: [
+      { id: 'choose', label: '版本选择', icon: 'version', slot: 'side3' },
+      { id: 'settings', label: '版本设置', icon: 'settings', slot: 'side4' }
+    ],
+    onAction(id) { void goto(id === 'choose' ? '/version-manage' : '/version-setup'); }
+  };
+  function glassVersionTools(node: HTMLElement) {
+    return $glass?.mountTools(node, versionTools);
+  }
+  const launchOnRight = $derived($home.layout.side === 'right');
+  const homeColumns = $derived(launchOnRight ? ['library', 'launch'] : ['launch', 'library']);
 
   const initialAccount = get(currentAccount);
   let loginKind = $state(initialAccount?.kind === 'microsoft' ? 'microsoft' : 'offline');
@@ -316,8 +333,8 @@
 
 </script>
 
-<div class="pcl-split">
-  <aside class="pcl-sidebar launch-left" aria-label="登录与启动">
+{#snippet launchPanel()}
+  <aside class="pcl-sidebar launch-left" class:launchOnRight aria-label="登录与启动">
     <div class="login-kinds" use:slideSelection>
       <button class:chosen={loginKind === 'microsoft'} aria-pressed={loginKind === 'microsoft'}
         disabled={busy} onclick={() => (loginKind = 'microsoft')}>
@@ -404,19 +421,27 @@
           <span>{$versions.length ? '现有版本均已隐藏' : '尚未安装游戏版本'}</span>
         </button>
       {/if}
-      <div class="version-buttons">
-        <button class="btn btn-secondary" onclick={() => goto('/version-manage')}>
-          <span data-icon-slot="side3"></span>版本选择
-        </button>
-        {#if selectedObj}
-          <button class="btn btn-secondary" onclick={() => goto('/version-setup')}>
-            <span data-icon-slot="side4"></span>版本设置
+      {#if $glass && selectedObj}
+        <div class="version-buttons" use:glassVersionTools></div>
+      {:else if $glass}
+        <SmallAction label="版本选择" icon="version" slot="side3" onclick={() => void goto('/version-manage')} />
+      {:else}
+        <div class="version-buttons">
+          <button class="btn btn-secondary" onclick={() => goto('/version-manage')}>
+            <span data-icon-slot="side3"></span>版本选择
           </button>
-        {/if}
-      </div>
+          {#if selectedObj}
+            <button class="btn btn-secondary" onclick={() => goto('/version-setup')}>
+              <span data-icon-slot="side4"></span>版本设置
+            </button>
+          {/if}
+        </div>
+      {/if}
     </div>
   </aside>
+{/snippet}
 
+{#snippet libraryPanel()}
   <section class="pcl-pane" aria-label="主页">
     <header class="library-head" use:foldLayout={false}>
       <div>
@@ -472,6 +497,12 @@
       </VersionList>
     {/if}
   </section>
+{/snippet}
+
+<div class="pcl-split" style:--launch-width={$home.layout.width === null ? undefined : $home.layout.width + '%'}>
+  {#each homeColumns as column (column)}
+    {#if column === 'launch'}{@render launchPanel()}{:else}{@render libraryPanel()}{/if}
+  {/each}
 </div>
 
 <VersionIconPicker version={iconTarget} onClose={() => (iconTarget = null)} onChanged={refreshVersions} />
@@ -491,13 +522,14 @@
 
 <style>
   .launch-left {
-    flex-basis: clamp(246px, 26vw, 310px);
+    flex-basis: var(--launch-width, clamp(246px, 26vw, 310px));
     padding: var(--panel-pad);
     gap: var(--panel-pad);
     align-self: flex-start;
     container-type: inline-size;
     max-height: calc(100% - var(--space-pane) - 6px);
   }
+  .launch-left.launchOnRight { margin-inline: 0 var(--space-pane); }
   .launch-left > * { flex-shrink: 0; }
   .current {
     display: grid;
@@ -555,7 +587,7 @@
   .avatar :global(.acc-avatar) { border-radius: 0; overflow: visible; }
   .avatar :global(.acc-avatar)::after { inset: -4px; }
   .player { width: 100%; height: max(34px, calc(var(--fs-body) * 1.9)); }
-  @media (max-width: 990px) { .launch-left { flex-basis: 236px; } }
+  @media (max-width: 990px) { .launch-left { flex-basis: var(--launch-width, 236px); } }
   .login.identity:has(.player-name) { row-gap: 0; }
   @container (max-width: 12em) {
     .login.identity { grid-template-columns: minmax(0,1fr); justify-items: center; }

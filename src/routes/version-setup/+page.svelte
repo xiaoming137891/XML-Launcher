@@ -3,7 +3,8 @@
   import { selection as slideSelection } from '$lib/selection';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { open } from '@tauri-apps/plugin-dialog';
+  import { open, save } from '@tauri-apps/plugin-dialog';
+  import { join } from '@tauri-apps/api/path';
   import { onDestroy } from 'svelte';
   import MyCard from '$lib/components/MyCard.svelte';
   import { arrowFocus, navigatePane } from '$lib/motion';
@@ -46,8 +47,14 @@
   let exporting = $state(false);
   let showExport = $state(false);
   let includeConfig = $state(false);
+  const exportFormats = {
+    modrinth: { label: 'Modrinth (.mrpack)', extension: 'mrpack' },
+    prism: { label: 'Prism / MultiMC (.zip)', extension: 'zip' },
+    client: { label: '客户端 (.zip)', extension: 'zip' }
+  } as const;
   const newExport = (name: string) => ({
-    name, revision:'1.0.0', mods:true, disabled:false, resources:true, shaders:true,
+    name, format: 'modrinth' as keyof typeof exportFormats,
+    revision:'1.0.0', mods:true, disabled:false, resources:true, shaders:true,
     gameOptions:false, worlds:false, screenshots:false, schematics:false
   });
   const exportSections = [
@@ -73,17 +80,29 @@
   async function exportPack() {
     if (exporting || !target || locked) return;
     const version = target.name;
+    const options = { ...exportOptions };
+    const config = includeConfig;
+    const format = exportFormats[options.format];
     exporting = true;
+    let id: ReturnType<typeof progressHint> | undefined;
     try {
-      const directory = await open({ title: '选择整合包保存目录', directory: true, multiple: false });
-      if (typeof directory !== 'string') return;
-      showExport = false;
-      const id = progressHint('正在导出 ' + version + '…');
-      const r = await call<string>(CMD.exportModpack, {version, directory, includeConfig, options:exportOptions});
-      if (r.code === 200) finishProgressHint(id, 'success', '整合包已导出：' + r.data);
-      else finishProgressHint(id, 'error', '导出失败：' + r.msg);
+      const filename = (options.name.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^\.+|[. ]+$/g, '') || '整合包') + '.' + format.extension;
+      const gameDir = await call<string>(CMD.getGameDir);
+      const defaultPath = gameDir.code === 200 && gameDir.data
+        ? await join(gameDir.data, 'versions', version, filename)
+        : filename;
+      const path = await save({ title: '保存整合包', defaultPath, filters: [{ name: format.label, extensions: [format.extension] }] });
+      if (!path) return;
+      id = progressHint('正在导出 ' + version + '…');
+      const r = await call<string>(CMD.exportModpack, { version, path, includeConfig: config, options });
+      if (r.code === 200) {
+        showExport = false;
+        finishProgressHint(id, 'success', '整合包已导出：' + r.data);
+      } else finishProgressHint(id, 'error', '导出失败：' + r.msg);
     } catch (e) {
-      hint('error', '无法选择保存目录：' + String(e));
+      const message = '导出失败：' + String(e);
+      if (id === undefined) hint('error', message);
+      else finishProgressHint(id, 'error', message);
     } finally { exporting = false; }
   }
   let mods = $state<LocalMod[]>([]);
@@ -564,10 +583,13 @@
 <VersionDialogs bind:this={dialogs} />
 <Modal open={showExport} title="导出整合包" width={548} onClose={() => showExport = false}>
   <div class="export-fields">
-    <label>整合包名称<input class="input" maxlength="80" bind:value={exportOptions.name} placeholder={targetName}/></label>
+    <label>整合包名称<input class="input" maxlength="80" bind:value={exportOptions.name} placeholder={targetName} disabled={exporting}/></label>
     <label>整合包版本<input class="input" maxlength="50" bind:value={exportOptions.revision} placeholder="1.0.0"/></label>
+    <label>导出格式<select class="select" bind:value={exportOptions.format} disabled={exporting}>
+      {#each Object.entries(exportFormats) as [value, format] (value)}<option {value}>{format.label}</option>{/each}
+    </select></label>
   </div>
-  <p>保存为 .mrpack，包含版本与加载器信息。导入时会下载游戏本体。</p>
+  <p>保存时可修改文件名和路径。导入后由启动器下载游戏本体。</p>
   <div class="export-fields">
     {#each exportSections as [key,label]}
       <label class="config-choice"><input type="checkbox" bind:checked={exportOptions[key]}/>{label}</label>
@@ -582,7 +604,7 @@
     <button class="btn btn-text" onclick={() => {includeConfig=false;exportOptions=newExport(targetName);}}>还原默认</button>
     <div class="grow"></div>
     <button class="btn btn-secondary" onclick={() => showExport = false}>取消</button>
-    <button class="btn btn-primary" disabled={exporting || !exportOptions.revision.trim()} onclick={exportPack}>选择目录并导出</button>
+    <button class="btn btn-primary" disabled={exporting || !exportOptions.revision.trim()} onclick={exportPack}>另存为…</button>
   {/snippet}
 </Modal>
 
@@ -593,7 +615,7 @@
 
 <style>
   .export-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-md);row-gap:var(--space-xs);}
-  .export-fields input.input {width:100%;margin-top:var(--space-xs);}
+  .export-fields :is(input.input, select) {width:100%;margin-top:var(--space-xs);}
   .sensitive {color:var(--warn);}
   .config-choice { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
   .config-choice input { width: 20px; height: 20px; }

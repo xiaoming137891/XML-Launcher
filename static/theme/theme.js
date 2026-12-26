@@ -674,6 +674,7 @@
       'data-ui-mode',
       'data-ui-fill',
       'data-ui-fallback',
+      'data-ui-has-image',
       'data-ui-icon-slots'
     ].forEach(function (name) {
       root.removeAttribute(name);
@@ -706,6 +707,7 @@
     root.setAttribute('data-ui-category', config.category);
     root.setAttribute('data-ui-mode', mode);
     root.setAttribute('data-ui-fill', config.background.fill);
+    root.toggleAttribute('data-ui-has-image', Boolean(config.background.image));
 
     if (config.category === 'glass' && !glassSupported) {
       root.setAttribute('data-ui-fallback', 'solid');

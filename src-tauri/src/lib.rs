@@ -44,6 +44,9 @@ pub fn run() {
         // CurseForge（MCIM 镜像）
         download::search_curseforge,
         download::get_curseforge_versions,
+        download::get_curseforge_file_page,
+        download::get_mod_save_directory,
+        download::save_mod_file,
         download::resolve_curseforge_dependencies,
         download::install_curseforge,
         download::install_curseforge_modpack,

@@ -53,6 +53,9 @@ export const CMD = {
   // CurseForge (MCIM)
   searchCurseforge: 'search_curseforge',
   getCurseforgeVersions: 'get_curseforge_versions',
+  getCurseforgeFilePage: 'get_curseforge_file_page',
+  getModSaveDirectory: 'get_mod_save_directory',
+  saveModFile: 'save_mod_file',
   installCurseforge: 'install_curseforge',
   installCurseforgeModpack: 'install_curseforge_modpack',
   resolveCurseforgeDependencies: 'resolve_curseforge_dependencies',

@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { GlassButtonGroup, GlassButtonGroupItem } from '@/components/liquid-glass';
+import { GlassButton, GlassButtonGroup, GlassButtonGroupItem } from '@/components/liquid-glass';
 import { GlassTabBar, GlassTabBarPanel } from '@/components/liquid-glass/glass-tab-bar';
 import {
   GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogDescription,
@@ -17,8 +17,16 @@ export type NavProps = {
 };
 export type ToolsProps = {
   label: string;
-  items: readonly { id: string; label: string; icon: string; disabled?: boolean }[];
+  items: readonly { id: string; label: string; icon: string; slot?: string; disabled?: boolean }[];
+  size?: 'sm' | 'md';
   onAction(id: string): void;
+};
+export type ActionProps = {
+  label: string;
+  icon?: string;
+  slot?: string;
+  disabled?: boolean;
+  onclick(): void;
 };
 export type ConfirmProps = {
   open: boolean;
@@ -62,17 +70,31 @@ function Navigation({ items, value, onChange }: NavProps) {
   );
 }
 
-function Tools({ label, items, onAction }: ToolsProps) {
+function Tools({ label, items, size = 'md', onAction }: ToolsProps) {
   return (
     <div data-xml-glass="tools">
-      <GlassButtonGroup aria-label={label} size="md">
+      <GlassButtonGroup aria-label={label} size={size}>
         {items.map(item => (
           <GlassButtonGroupItem key={item.id} reveal={item.label} className="[--glass-open:1]"
             disabled={item.disabled} onClick={() => onAction(item.id)}>
-            <Icon name={item.icon} size={16} />
+            <span className="block" data-icon-slot={item.slot}><Icon name={item.icon} size={size === 'sm' ? 14 : 16} /></span>
           </GlassButtonGroupItem>
         ))}
       </GlassButtonGroup>
+    </div>
+  );
+}
+
+function Action({ label, icon, slot, disabled, onclick }: ActionProps) {
+  return (
+    <div data-xml-glass="action">
+      <GlassButton size="sm" icon={icon && <span className="block" data-icon-slot={slot}>
+        <Icon name={icon} size={14} />
+      </span>} iconPosition="start"
+        material="tinted" className="border border-(--border) bg-(--content-solid) text-(color:--text)"
+        disabled={disabled} onClick={onclick}>
+        {label}
+      </GlassButton>
     </div>
   );
 }
@@ -129,6 +151,10 @@ export function mountNav(container: HTMLElement, props: NavProps) {
 
 export function mountTools(container: HTMLElement, props: ToolsProps) {
   return mount(container, props, next => <Tools {...next} />);
+}
+
+export function mountAction(container: HTMLElement, props: ActionProps) {
+  return mount(container, props, next => <Action {...next} />);
 }
 
 export function mountConfirm(container: HTMLElement, props: ConfirmProps) {

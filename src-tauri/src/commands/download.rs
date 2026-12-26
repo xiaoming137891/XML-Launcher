@@ -1,4 +1,6 @@
 //! Modrinth 搜索 / Mod 下载 / 依赖处理 / 本地 Mod 管理
+mod mod_files;
+pub use mod_files::*;
 use crate::commands::modpack;
 use crate::error::{to_resp, ApiResp, AppError, AppResult};
 use crate::models::{Dependency, DependencyChoice, FolderEntry, LocalMod, ProjectVersion};
@@ -93,12 +95,11 @@ fn cf_dependency_type(relation: i64) -> &'static str {
 /// CurseForge 的 gameVersions 数组会把加载器和正式游戏版本混在一起，
 /// 版本列表/分组只保留真正的 Minecraft 版本号。
 fn is_game_version_like(value: &str) -> bool {
-    value
-        .trim()
-        .chars()
-        .next()
-        .map(|c| c.is_ascii_digit())
-        .unwrap_or(false)
+    let value = value.trim();
+    let bytes = value.as_bytes();
+    bytes.first().is_some_and(u8::is_ascii_digit)
+        || matches!(bytes, [b'a' | b'b' | b'c', digit, ..] if digit.is_ascii_digit())
+        || ["rd-", "in-", "inf-"].iter().any(|prefix| value.starts_with(prefix))
 }
 
 fn cf_release_type(file: &Value) -> &'static str {
@@ -738,6 +739,10 @@ pub async fn install_project_full(
     if target_version.trim().is_empty() {
         return Err(AppError::param("请先选择要安装到的游戏版本"));
     }
+    let instance = if project_type == "mod" && version_id.is_some() {
+        Some(mod_files::installed_instance(target_version)?)
+    } else { None };
+    let (mc, loader) = instance.as_ref().map_or((mc, loader), |v| (v.game_version.as_str(), v.loader.as_str()));
     let dir = target_dir(target_version, project_type);
     let mut queue: Vec<(String, Option<String>, u32)> = vec![(project.to_string(), version_id, 0)];
     let mut visited: Vec<String> = Vec::new();
@@ -755,7 +760,13 @@ pub async fn install_project_full(
         visited.push(pid.clone());
 
         let pv = match vid {
-            Some(id) if !id.is_empty() => fetch_version_public(&id).await?,
+            Some(id) if !id.is_empty() => {
+                if depth == 0 && instance.is_some() {
+                    mod_files::modrinth_file(&pid, &id).await?
+                } else {
+                    fetch_version_public(&id).await?
+                }
+            }
             _ => {
                 let list = fetch_versions(&pid, mc, loader).await?;
                 match list.first() {
@@ -771,6 +782,9 @@ pub async fn install_project_full(
                 }
             }
         };
+        if depth == 0 && instance.is_some() {
+            mod_files::validate_compatibility(&pv, mc, loader)?;
+        }
 
         if let Some(h) = app {
             let _ = h.emit(
@@ -891,6 +905,10 @@ async fn install_curseforge_project_full(
     if target_version.trim().is_empty() {
         return Err(AppError::param("请先选择要安装到的游戏版本"));
     }
+    let instance = if project_type == "mod" && file_id.is_some() {
+        Some(mod_files::installed_instance(target_version)?)
+    } else { None };
+    let (mc, loader) = instance.as_ref().map_or((mc, loader), |v| (v.game_version.as_str(), v.loader.as_str()));
     let root_dir = target_dir(target_version, project_type);
     let dep_dir = target_dir(target_version, "mod");
     let mut queue: Vec<(String, Option<String>, u32, String)> =
@@ -920,6 +938,9 @@ async fn install_curseforge_project_full(
             }
         };
         let pv = cf_file_to_version(&file);
+        if depth == 0 && instance.is_some() {
+            mod_files::validate_compatibility(&pv, mc, loader)?;
+        }
         if pv.download_url.is_empty() {
             let msg = format!("{} 没有可用下载地址", pv.name);
             if depth == 0 {

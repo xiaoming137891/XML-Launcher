@@ -64,6 +64,22 @@ pub struct Home {
     title: String,
     text: String,
     url: String,
+    layout: HomeLayout,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct HomeLayout {
+    side: LaunchSide,
+    width: Option<i32>,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LaunchSide {
+    #[default]
+    Left,
+    Right,
 }
 
 impl Home {
@@ -86,6 +102,7 @@ impl Home {
         self.title = self.title.trim().to_owned();
         self.text = self.text.trim().to_owned();
         self.url = self.url.trim().to_owned();
+        self.layout.width = self.layout.width.map(|width| width.clamp(24, 42));
         if self.title.chars().count() > 48
             || self.text.chars().count() > 4000
             || self.url.len() > 2048

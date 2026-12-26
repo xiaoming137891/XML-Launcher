@@ -25,7 +25,8 @@
     if (busy || !changed) return;
     busy = true;
     try {
-      if (await saveHome($state.snapshot(draft))) {
+      const { hidden, title, text, url } = $state.snapshot(draft);
+      if (await saveHome({ hidden, title, text, url })) {
         draft = { ...get(home) };
         hint('success', '主页和导航已保存');
       }

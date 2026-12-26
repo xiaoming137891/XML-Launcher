@@ -14,7 +14,7 @@
   import type { AccountSkin, CapeEntry, DefaultSkin, SkinEntry } from '$lib/types';
   import { currentAccount, hint } from '$lib/stores/app';
   import { defaultSkinDataUrl, randomSkinDataUrl } from '$lib/skin-utils';
-  import { renderSkinThumbnails } from '$lib/skin-thumbnails';
+  import { createSkinThumbnails } from '$lib/skin-thumbnails';
 
   type SkinMode = 'random-steve' | 'random-alex' | 'official' | 'local';
 
@@ -26,7 +26,6 @@
     model: 'classic' | 'slim';
     kind: 'default' | 'local';
     file?: string;
-    thumbKey: string;
   }
 
   let skins = $state<SkinEntry[]>([]);
@@ -49,13 +48,11 @@
   let refreshing = $state(false);
   let accountSkin = $state<AccountSkin | null>(null);
   let preview = $state<any>(null);
-  let thumbs = $state<Record<string, string>>({});
-  const thumbMap = new Map<string, string>();
+  const { observe: showThumbnail, destroy: destroyThumbnails } = createSkinThumbnails();
 
   let mounted = false;
   let lastAccountId = '';
   let lastAnnouncedMessage = '';
-  let thumbGeneration = 0;
   let previewRevision = 0;
   let readingSkin = $state(false);
 
@@ -72,8 +69,7 @@
         data: d.data,
         slimData: d.slim_data,
         model: itemModel,
-        kind: 'default',
-        thumbKey: `${d.id}:${itemModel}`
+        kind: 'default'
       });
     }
     if (defaults.length === 0) {
@@ -84,8 +80,7 @@
         data,
         slimData: data,
         model: 'classic',
-        kind: 'default',
-        thumbKey: 'fallback-steve'
+        kind: 'default'
       });
       out.push({
         id: 'fallback-alex',
@@ -93,8 +88,7 @@
         data,
         slimData: data,
         model: 'slim',
-        kind: 'default',
-        thumbKey: 'fallback-alex'
+        kind: 'default'
       });
     }
     for (const s of skins) {
@@ -104,8 +98,7 @@
         data: s.data,
         model: 'classic',
         kind: 'local',
-        file: s.file,
-        thumbKey: `local:${s.file}`
+        file: s.file
       });
     }
     return out;
@@ -142,31 +135,13 @@
     if (r.code === 200 && r.data) defaults = r.data;
   }
 
-  $effect(() => {
-    const items = libraryItems;
-    if (items.length === 0) return;
-    const gen = ++thumbGeneration;
-    const input = items.map((item) => ({
-      key: item.thumbKey,
-      data:
-        item.model === 'slim' && item.slimData ? item.slimData : item.data,
-      model: item.model
-    }));
-    void renderSkinThumbnails(input, (thumb, url) => {
-      if (gen !== thumbGeneration) return;
-      // 用普通 Map 汇总，避免在 effect 中读写同一份响应式状态而触发无限更新。
-      thumbMap.set(thumb.key, url);
-      thumbs = Object.fromEntries(thumbMap);
-    });
-  });
-
   function notifySkinUpdated() {
     window.dispatchEvent(new CustomEvent('skin-updated', { detail: account?.id ?? '' }));
   }
 
   onDestroy(() => {
     mounted = false;
-    thumbGeneration++;
+    destroyThumbnails();
     window.removeEventListener('skin-import-path', onSkinPath);
   });
 
@@ -738,14 +713,9 @@
               title={`${item.name} · ${item.kind === 'default' ? '官方默认' : '本地皮肤'}`}
             >
               <span class="skin-card-view">
-                {#if thumbs[item.thumbKey]}
-                  <img src={thumbs[item.thumbKey]} alt="" />
-                {:else}
-                  <span
-                    class="skin-thumb fallback"
-                    style={`--skin:url("${item.data}")`}
-                  ></span>
-                {/if}
+                <span class="skin-thumb fallback" aria-hidden="true" style={`--skin:url("${item.data}")`}></span>
+                <span class="skin-thumb-render" aria-hidden="true"
+                  use:showThumbnail={{ skin: item.model === 'slim' ? item.slimData || item.data : item.data, model: item.model }}></span>
               </span>
               <span class="skin-card-name truncate">{item.name}</span>
               <span class="skin-card-kind">{item.kind === 'default' ? '官方默认' : '本地'}</span>
@@ -1009,6 +979,7 @@
   .skin-card:hover { border-color: var(--primary-dim); }
   .skin-card.active { box-shadow: inset 0 -3px var(--primary); border-color: var(--primary); background: var(--pcl-active); }
   .skin-card-view {
+    position: relative;
     width: 100%;
     height: 96px;
     display: flex;
@@ -1018,7 +989,14 @@
     border-radius: 5px;
     background: var(--bg);
   }
-  .skin-card-view img {
+  .skin-thumb-render {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+  }
+  .skin-card-view:has(.skin-thumb-render:global([data-thumbnail-ready])) .skin-thumb { visibility: hidden; }
+  .skin-thumb-render :global(img) {
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
