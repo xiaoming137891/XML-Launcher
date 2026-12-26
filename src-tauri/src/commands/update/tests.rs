@@ -50,6 +50,33 @@ fn normalize_only_github_repositories() {
 }
 
 #[test]
+fn automatic_mirror_is_scoped_to_the_xml_repository() {
+    let prefs: Preferences = serde_json::from_str(
+        r#"{"repository":"https://github.com/xiaoming137891/XML-Launcher","auto_check":false}"#,
+    )
+    .unwrap();
+    let mut prefs = prefs.validated().unwrap();
+    assert_eq!(prefs.mirror_url(), DEFAULT_MIRROR);
+    assert_eq!(
+        transport::normalize_mirror(DEFAULT_MIRROR).unwrap(),
+        DEFAULT_MIRROR
+    );
+    assert!(prefs.mirror.is_empty());
+    assert!(!prefs.auto_check);
+    assert!(serde_json::to_value(&prefs)
+        .unwrap()
+        .get("mirror")
+        .is_none());
+
+    prefs.mirror = "https://cdn.example.com/xml".into();
+    assert_eq!(prefs.mirror_url(), "https://cdn.example.com/xml");
+    prefs.repository = REPO.into();
+    assert_eq!(prefs.mirror_url(), "https://cdn.example.com/xml");
+    prefs.mirror.clear();
+    assert_eq!(prefs.mirror_url(), "");
+}
+
+#[test]
 fn only_newer_stable_builds_are_available() {
     for invalid in ["v1.2.3", "1.2", "1.0.0-rc.1", "1.0.0+local", "01.2.3"] {
         assert!(version(invalid).is_err());
@@ -164,4 +191,28 @@ fn read_real_build_marker_when_supplied() {
             CURRENT
         );
     }
+}
+
+// Opt in explicitly. Uses the real endpoints and deletes the staged download
+// without installing it or touching the user's launcher configuration.
+#[tokio::test]
+#[ignore = "downloads the latest signed XML release"]
+async fn live_mirror_and_automatic_download() {
+    let manifest = transport::fetch(DEFAULT_REPOSITORY, DEFAULT_MIRROR)
+        .await
+        .unwrap()
+        .unwrap();
+    let (transfer, fallback) = transport::choose(&manifest, DEFAULT_MIRROR).await.unwrap();
+    assert!(fallback.is_some());
+    assert!(!transfer.prefix.is_empty());
+    eprintln!("Selected {}", transfer.response.url().host_str().unwrap());
+    let staged = download(&manifest, transfer, |_| {}).await.unwrap();
+    let path = staged.path.clone();
+    assert_eq!(fs::metadata(&path).unwrap().len(), manifest.size);
+    assert_eq!(
+        hex(digest::digest(&digest::SHA256, &fs::read(&path).unwrap())),
+        manifest.sha256
+    );
+    drop(staged);
+    assert!(!path.exists());
 }

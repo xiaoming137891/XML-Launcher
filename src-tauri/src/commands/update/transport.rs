@@ -299,13 +299,7 @@ async fn select_manifest(
     }
 }
 
-// The caller retries the entire stream without a mirror on transport or digest failure.
-pub(super) async fn asset(
-    repo: &str,
-    mirror: &str,
-    ver: &str,
-    timeout: u64,
-) -> AppResult<Response> {
+async fn asset(repo: &str, mirror: &str, ver: &str, timeout: u64) -> AppResult<Response> {
     version(ver)?;
     if !mirror.is_empty() {
         return mirror_get(mirror, &format!("v{ver}/{EXE}"), timeout).await;
@@ -320,9 +314,86 @@ pub(super) async fn asset(
         .ok_or_else(|| AppError::api("未找到此版本的 XML.exe"))
 }
 
+pub(super) struct Transfer {
+    pub response: Response,
+    pub prefix: Vec<u8>,
+}
+
+pub(super) async fn start(m: &Manifest, mirror: &str, sample: bool) -> AppResult<Transfer> {
+    let mut response = asset(&m.repository, mirror, &m.version, 1800).await?;
+    if response.content_length().is_some_and(|n| n != m.size) {
+        return Err(AppError::api("更新包长度与签名清单不符"));
+    }
+    // Race real bytes, not just DNS and response headers. Keep the winning stream.
+    let threshold = if sample { m.size.min(128 * 1024) } else { 0 };
+    let mut prefix = Vec::with_capacity(threshold as usize);
+    while (prefix.len() as u64) < threshold {
+        let chunk = response
+            .chunk()
+            .await
+            .map_err(network_error)?
+            .ok_or_else(|| AppError::api("更新包传输中断"))?;
+        if (prefix.len() + chunk.len()) as u64 > m.size {
+            return Err(AppError::api("更新包超过已签名的大小"));
+        }
+        prefix.extend_from_slice(&chunk);
+    }
+    Ok(Transfer { response, prefix })
+}
+
+// Dropping the other future cancels its response. If the winner fails later,
+// the caller can start a clean download on the remaining route.
+async fn first_ready<T>(
+    official: impl std::future::Future<Output = AppResult<T>>,
+    cached: impl std::future::Future<Output = AppResult<T>>,
+) -> AppResult<(T, bool)> {
+    tokio::pin!(official, cached);
+    tokio::select! {
+        result = &mut official => match result {
+            Ok(stream) => Ok((stream, false)),
+            Err(err) => cached.await.map(|stream| (stream, true)).map_err(|_| err),
+        },
+        result = &mut cached => match result {
+            Ok(stream) => Ok((stream, true)),
+            Err(_) => official.await.map(|stream| (stream, false)),
+        },
+    }
+}
+
+pub(super) async fn choose<'a>(
+    m: &Manifest,
+    mirror: &'a str,
+) -> AppResult<(Transfer, Option<&'a str>)> {
+    if mirror.is_empty() {
+        return Ok((start(m, "", false).await?, None));
+    }
+    if m.repository == DEFAULT_REPOSITORY && mirror == DEFAULT_MIRROR {
+        let (stream, via_mirror) = first_ready(start(m, "", true), start(m, mirror, true)).await?;
+        return Ok((stream, Some(if via_mirror { "" } else { mirror })));
+    }
+    // A user-specified server retains priority over GitHub.
+    match start(m, mirror, false).await {
+        Ok(stream) => Ok((stream, Some(""))),
+        Err(e) if e.code == 502 => Ok((start(m, "", false).await?, None)),
+        Err(e) => Err(e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn route_selection_uses_first_success_and_tolerates_either_failure() {
+        let slow = || std::future::pending::<AppResult<u8>>();
+        let ok = || async { Ok(1u8) };
+        let failed = || async { Err::<u8, _>(AppError::api("离线")) };
+        assert_eq!(first_ready(ok(), slow()).await.unwrap(), (1, false));
+        assert_eq!(first_ready(slow(), ok()).await.unwrap(), (1, true));
+        assert_eq!(first_ready(ok(), failed()).await.unwrap(), (1, false));
+        assert_eq!(first_ready(failed(), ok()).await.unwrap(), (1, true));
+        assert!(first_ready(failed(), failed()).await.is_err());
+    }
 
     #[tokio::test]
     async fn stale_or_invalid_mirror_does_not_block_official_updates() {

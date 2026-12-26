@@ -27,7 +27,9 @@ XML 是一款面向 Windows x64 的 Minecraft Java 版绿色启动器。**本启
 
 ## 更新
 
-所有人使用同一个 `XML.exe`。打开「设置 → 更新」即可从 [XML-Launcher](https://github.com/xiaoming137891/XML-Launcher) 检查更新。默认使用 GitHub Releases，直连失败时会尝试官方 API。发布者提供 HTTPS 镜像后可在这里填写，清空即可恢复默认。更新前会校验签名和文件完整性。退出游戏并确认后才会替换启动器。
+打开「设置 → 更新」即可检查更新。已发布的 v0.7.0 可在「更新镜像」中填写 `https://xiaoming137891.github.io/XML-Launcher`，点击「保存并检查更新」。镜像不可用时会尝试 GitHub Releases。
+
+从当前主分支构建的 XML 默认自动选择[更新镜像](https://xiaoming137891.github.io/XML-Launcher/)和 GitHub 两条线路，镜像地址可以留空。更新前会校验签名和文件完整性。退出游戏并确认后才会替换启动器。
 
 已经安装最初发布的 v0.7.0 时，请从发布页重新下载完整包。先退出启动器，备份后替换程序，再保留原来的游戏目录和个人设置。同版本修订需要手动安装。
 

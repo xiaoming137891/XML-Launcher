@@ -172,9 +172,9 @@
       <div class="field">
         <label for="mirror">更新镜像</label>
         <input id="mirror" class="input grow" disabled={busy} bind:value={mirror} type="url"
-          spellcheck="false" aria-describedby="mirror-help" placeholder="可选，如 https://mirror.example.com/xml" />
+          spellcheck="false" aria-describedby="mirror-help" placeholder="自动选择（可填写自定义 HTTPS 地址）" />
       </div>
-      <p id="mirror-help" class="muted">留空时通过 GitHub 更新。填写 HTTPS 镜像地址后优先连接镜像，失败时自动切回 GitHub。</p>
+      <p id="mirror-help" class="muted">留空时，XML 自动选择内置镜像和 GitHub 中较快的线路，其他仓库直连 GitHub。填写自定义镜像后优先使用该地址，失败时切回 GitHub。</p>
       <div class="row gap-12">
         <label class="row gap-8 grow">
           <input type="checkbox" role="switch" use:slideSwitch bind:checked={autoCheck} disabled={busy} /> 启动时自动检查更新

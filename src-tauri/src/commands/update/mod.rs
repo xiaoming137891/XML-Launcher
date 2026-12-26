@@ -30,6 +30,7 @@ const FOOTER: &[u8] = b"\0XML:repository:1\0";
 const MANIFEST_DOMAIN: &[u8] = b"XML:windows-x64:manifest:1\0";
 
 const DEFAULT_REPOSITORY: &str = "xiaoming137891/xml-launcher";
+const DEFAULT_MIRROR: &str = "https://xiaoming137891.github.io/XML-Launcher";
 
 // Publication reads this marker from the selected EXE, never from a filename.
 pub(crate) fn identify_build() {
@@ -145,6 +146,15 @@ pub struct UpdateConfig {
 }
 
 impl Preferences {
+    // Resolve only for network requests. Saving a blank field must keep it automatic.
+    fn mirror_url(&self) -> &str {
+        if self.mirror.is_empty() && self.repository == DEFAULT_REPOSITORY {
+            DEFAULT_MIRROR
+        } else {
+            &self.mirror
+        }
+    }
+
     fn validated(mut self) -> AppResult<Self> {
         self.repository = normalize(&self.repository)?;
         self.mirror = transport::normalize_mirror(&self.mirror)?;
@@ -293,7 +303,7 @@ pub struct UpdateInfo {
 pub async fn check_update() -> ApiResp<UpdateInfo> {
     let result: AppResult<Option<UpdateInfo>> = async {
         let cfg = source()?;
-        let Some(manifest) = transport::fetch(&cfg.repository, &cfg.mirror).await? else {
+        let Some(manifest) = transport::fetch(&cfg.repository, cfg.mirror_url()).await? else {
             return Ok(None);
         };
         Ok(Some(UpdateInfo {
@@ -344,21 +354,33 @@ fn verify_download(manifest: &Manifest, received: u64, hash: digest::Digest) -> 
     Ok(())
 }
 
-async fn download(app: &AppHandle, manifest: Manifest, mirror: &str) -> AppResult<Staged> {
-    let mut response =
-        transport::asset(&manifest.repository, mirror, &manifest.version, 1800).await?;
+async fn download(
+    manifest: &Manifest,
+    transfer: transport::Transfer,
+    progress: impl Fn(Progress),
+) -> AppResult<Staged> {
+    let transport::Transfer {
+        mut response,
+        prefix,
+    } = transfer;
     let path = util::exe_dir().join(format!(".xml-update-{}.part", uuid::Uuid::new_v4()));
     let file = OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(&path)?;
-    let staged = Staged { path, manifest };
+    let staged = Staged {
+        path,
+        manifest: manifest.clone(),
+    };
     let mut file = file;
     let total = staged.manifest.size;
     let mut hasher = digest::Context::new(&digest::SHA256);
-    let mut received = 0u64;
+    let mut received = prefix.len() as u64;
+    hasher.update(&prefix);
+    file.write_all(&prefix)?;
+    drop(prefix);
     let mut at = Instant::now();
-    let mut previous = 0;
+    let mut previous = received;
     while let Some(chunk) = response.chunk().await.map_err(network_error)? {
         received += chunk.len() as u64;
         if received > total {
@@ -369,14 +391,11 @@ async fn download(app: &AppHandle, manifest: Manifest, mirror: &str) -> AppResul
         let elapsed = at.elapsed().as_secs_f64();
         if elapsed >= 0.2 || received == total {
             let speed = ((received - previous) as f64 / elapsed.max(0.001)) as u64;
-            let _ = app.emit(
-                "launcher-update-progress",
-                Progress {
-                    received,
-                    total,
-                    speed,
-                },
-            );
+            progress(Progress {
+                received,
+                total,
+                speed,
+            });
             previous = received;
             at = Instant::now();
         }
@@ -394,21 +413,24 @@ pub async fn download_update(app: AppHandle, version: String, sha256: String) ->
                 .try_lock()
                 .map_err(|_| AppError::param("已有更新任务正在进行"))?;
             let cfg = source()?;
-            let manifest = transport::fetch(&cfg.repository, &cfg.mirror)
+            let mirror = cfg.mirror_url();
+            let manifest = transport::fetch(&cfg.repository, mirror)
                 .await?
                 .ok_or_else(|| AppError::api("正式版本已下架，请重新检查更新"))?;
             if !manifest.available()? || manifest.version != version || manifest.sha256 != sha256 {
                 return Err(AppError::api("更新信息已变化，请重新检查版本"));
             }
-            // A truncated or corrupt mirror response must not disable the official download.
-            let next = if cfg.mirror.is_empty() {
-                download(&app, manifest, "").await?
-            } else {
-                match download(&app, manifest.clone(), &cfg.mirror).await {
-                    Ok(staged) => staged,
-                    Err(e) if e.code == 502 => download(&app, manifest, "").await?,
-                    Err(e) => return Err(e),
+            let report = |event| {
+                let _ = app.emit("launcher-update-progress", event);
+            };
+            let (transfer, fallback) = transport::choose(&manifest, mirror).await?;
+            let next = match (download(&manifest, transfer, report).await, fallback) {
+                (Ok(staged), _) => staged,
+                (Err(e), Some(other)) if e.code == 502 => {
+                    let retry = transport::start(&manifest, other, false).await?;
+                    download(&manifest, retry, report).await?
                 }
+                (Err(e), _) => return Err(e),
             };
             *state = Some(next);
             Ok(())
