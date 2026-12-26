@@ -23,6 +23,10 @@
   import { importPack } from '$lib/modpacks';
   import WorldFiles from './version-setup/WorldFiles.svelte';
 
+  import { watchGlass } from '$lib/stores/glass';
+
+  onMount(watchGlass);
+
   let { children } = $props();
   let dataPack = $state<{version:string,file:string}|null>(null);
   let path = $derived(page.url.pathname);
@@ -138,13 +142,13 @@
 
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || loading) return;
-      if (e.key === 'F1' && !document.querySelector('[aria-modal="true"]')) {
+      if (e.key === 'F1' && !document.querySelector('[aria-modal="true"], dialog[open], [role="alertdialog"]:not([hidden])')) {
         e.preventDefault();
         if (!e.repeat) void go('/help');
         return;
       }
       if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase()==='f') {
-        const target=(document.querySelector('[aria-modal="true"]') ?? document).querySelector<HTMLInputElement>('input[type="search"],#resource-query');
+        const target=(document.querySelector('[aria-modal="true"], dialog[open], [role="alertdialog"]:not([hidden])') ?? document).querySelector<HTMLInputElement>('input[type="search"],#resource-query');
         if(target){e.preventDefault();target.focus();target.select();}
         return;
       }
@@ -152,7 +156,7 @@
       // WebView2 clears a nonempty native search field on the first Escape.
       if (e.target instanceof HTMLInputElement && e.target.type === 'search' && e.target.value) return;
       // 弹窗自己处理 ESC，避免同时返回上一页
-      if (document.querySelector('[aria-modal="true"]')) return;
+      if (document.querySelector('[aria-modal="true"], dialog[open], [role="alertdialog"]:not([hidden])')) return;
       const p = window.location.pathname;
       if (p === '/' || p === '') return;
       back();
@@ -194,7 +198,7 @@
     <TitleBar navigation />
     <div class="main">
       {#if isMorePage(path)}<LeftNav />{/if}
-      <main class="content">
+      <main class="content" id="xml-main">
         <div class="page-inner" use:navigatePane={position}>
           {@render children()}
         </div>

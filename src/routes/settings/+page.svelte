@@ -54,5 +54,5 @@
     padding-inline: clamp(12px, 100px - 5 * var(--fs-body), 20px) 10px;
   }
   .pcl-pane { font-variant-numeric: tabular-nums; }
-  .pcl-pane :global(.stack) { gap: 15px; }
+  .pcl-pane :global(.stack) { gap: var(--section-gap); }
 </style>

@@ -7,6 +7,8 @@
   import { MAIN_ITEMS, back, go, isMorePage } from '$lib/stores/nav';
   import { home } from '$lib/stores/home';
   import { arrowFocus } from '$lib/motion';
+  import { glass } from '$lib/stores/glass';
+  import type { NavProps } from '$lib/glass';
   import NavIcon from './NavIcon.svelte';
 
   let { navigation = false }: { navigation?: boolean } = $props();
@@ -16,6 +18,14 @@
   const innerTitle = $derived(path === '/version-manage' ? '版本选择' : path === '/version-setup' ? '版本设置' : '');
   const active = $derived(isMorePage(path) ? '/logs' : path);
   const visible = $derived(MAIN_ITEMS.filter(item => item.href === active || !$home.hidden.includes(item.href)));
+
+  function navigate(href: string) {
+    if (href !== active) void go(href);
+  }
+
+  function glassNav(node: HTMLElement, props: NavProps) {
+    return $glass?.mountNav(node, props);
+  }
 
   onMount(() => {
     let disposed = false;
@@ -51,12 +61,14 @@
       </span>
       <span class="name" data-tauri-drag-region>{APP_NAME}</span>
     </div>
-    {#if navigation}
+    {#if navigation && $glass && visible.length >= 2}
+      <div class="glass-nav" use:glassNav={{items: visible, value: active, onChange: navigate}}></div>
+    {:else if navigation}
       <nav use:slideSelection aria-label="主导航" use:arrowFocus={'horizontal'}>
         {#each visible as item (item.href)}
           <button class="tab" class:active={active === item.href}
             aria-current={active === item.href ? 'page' : undefined}
-            onclick={() => { if (active !== item.href) void go(item.href); }}>
+            onclick={() => navigate(item.href)}>
             <span class="glyph" data-icon-slot={item.slot}><NavIcon name={item.icon} size={item.size} /></span>
             {item.title}
           </button>
@@ -89,15 +101,16 @@
     background: transparent;
     z-index: 2;
   }
+  .glass-nav { grid-column: 2; display: grid; place-items: center; }
   .brand, .inner, nav, .wbtns, .tab, .wb, .glyph, .logo { display: flex; align-items: center; }
   .brand { padding-left: 20px; gap: 10px; }
   .logo { width: 30px; height: 30px; justify-content: center; }
   .logo img { pointer-events: none; image-rendering: pixelated; border-radius: 9px; }
   .name { font-size: var(--fs-heading); letter-spacing: .02em; font-weight: 700; white-space: nowrap; }
   .inner { grid-column: 1 / 3; gap: 8px; padding-left: 12px; font-size: 15px; }
-  nav { grid-column: 2; gap: 2px; padding: 4px; border-radius: 99px; }
+  nav { grid-column: 2; gap: 4px; padding: 4px; border-radius: var(--radius); }
   .tab, .wb { color: inherit; justify-content: center; position: relative; }
-  .tab { min-height: max(34px, 1.85em); border-radius: 99px; gap: 8px; padding: 0 17px; font-weight: 550; }
+  .tab { min-height: max(34px, 1.85em); border-radius: var(--radius-sm); gap: 8px; padding: 0 clamp(10px, 1.5vw, 19px); font-weight: 550; }
   .glyph { justify-content: center; width: 16px; }
   .tab:hover, .wb:hover { background: var(--title-hover); }
   .tab:active, .wb:active { background: var(--title-press); }
@@ -112,8 +125,9 @@
     inset: -5px 0;
   }
   .wbtns { grid-column: 3; justify-self: end; margin-right: 12px; gap: 4px; }
-  .wb { width: 32px; height: 32px; border-radius: 50%; padding: 0; }
+  .wb { width: 36px; height: 34px; border-radius: var(--radius-sm); padding: 0; }
   .wbtns .wb.close:hover { background: var(--hint-error); color: var(--on-action); }
+  @media (max-width: 1000px) { .tab { padding-inline: 10px; gap: 6px; } }
   @media (max-width: 850px) { .name { display: none; } }
   @media (max-width: 740px) {
     nav { gap: 3px; }

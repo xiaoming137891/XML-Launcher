@@ -1,18 +1,21 @@
 //! 通用工具：路径、HTTP、SHA1、并发下载、ZIP、日志、设置读写
 use crate::error::{AppError, AppResult};
 use crate::models::{Account, Progress, Settings};
-use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Semaphore;
+
+mod aria;
+mod native;
+mod routing;
+mod scheduler;
 
 pub const LAUNCHER_DIR: &str = "PCLLauncherData";
 const USER_AGENT: &str = concat!("XML-Launcher/", env!("CARGO_PKG_VERSION"), " (Tauri; Windows)");
@@ -668,131 +671,29 @@ fn part_path(dest: &Path) -> PathBuf {
     dest.with_file_name(format!("{}.part", name))
 }
 
-async fn download_once(
-    client: &reqwest::Client,
-    url: &str,
-    dest: &Path,
-    expected: Option<&str>,
-) -> AppResult<bool> {
-    if let Some(parent) = dest.parent() {
-        ensure_dir(parent)?;
-    }
-    let part = part_path(dest);
-    let start = file_size(&part);
-
-    let mut req = client.get(url);
-    if start > 0 {
-        req = req.header(reqwest::header::RANGE, format!("bytes={}-", start));
-    }
-    let started = Instant::now();
-    let resp = match req.send().await {
-        Ok(r) => r,
-        Err(e) => {
-            append_network("GET", url, None, started.elapsed(), &format!("文件下载失败: {}", e));
-            return Err(e.into());
-        }
-    };
-    let status = resp.status();
-    let partial = status == reqwest::StatusCode::PARTIAL_CONTENT;
-    if !status.is_success() && !partial {
-        append_network("GET", url, Some(status.as_u16()), started.elapsed(), "文件 HTTP 错误");
-        return Err(AppError::api(format!("HTTP {} @ {}", status.as_u16(), url)));
-    }
-
-    let mut file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(partial)
-        .truncate(!partial)
-        .open(&part)?;
-
-    let mut stream = resp.bytes_stream();
-    let mut written: u64 = if partial { start } else { 0 };
-    while let Some(chunk) = stream.next().await {
-        let bytes = chunk.map_err(|e| AppError::api(format!("下载中断: {}", e)))?;
-        written += bytes.len() as u64;
-        crate::commands::transfers::received(bytes.len()).await;
-        file.write_all(&bytes)?;
-    }
-    file.flush()?;
-    drop(file);
-
-    if let Some(h) = expected {
-        let actual = sha1_file(&part).unwrap_or_default();
-        if !actual.eq_ignore_ascii_case(h) {
-            let _ = fs::remove_file(&part);
-            append_network(
-                "GET",
-                url,
-                Some(status.as_u16()),
-                started.elapsed(),
-                "SHA1 校验失败",
-            );
-            return Err(AppError::new(502, format!("SHA1 校验失败 {} != {}", actual, h)));
-        }
-    }
-
-    if dest.exists() {
-        let _ = fs::remove_file(dest);
-    }
-    fs::rename(&part, dest)?;
-    append_network(
-        "GET",
-        url,
-        Some(status.as_u16()),
-        started.elapsed(),
-        &format!("OK {} bytes", written),
-    );
-    Ok(true)
-}
-
-async fn download_to_tries(
-    client: &reqwest::Client,
-    url: &str,
-    dest: &Path,
-    expected: Option<&str>,
-    tries: u32,
-) -> AppResult<bool> {
-    if dest.exists() {
-        match expected {
-            Some(h) => {
-                if sha1_file(dest).map(|v| v.eq_ignore_ascii_case(h)).unwrap_or(false) {
-                    return Ok(false);
-                }
-            }
-            None => {
-                if file_size(dest) > 0 {
-                    return Ok(false);
-                }
-            }
-        }
-    }
-    let mut last = String::from("未知错误");
-    for attempt in 0..tries.max(1) {
-        match download_once(client, url, dest, expected).await {
-            Ok(v) => return Ok(v),
-            Err(e) => {
-                last = e.msg;
-                if attempt + 1 < tries {
-                    tokio::time::sleep(Duration::from_millis(400 * (attempt as u64 + 1))).await;
-                }
-            }
-        }
-    }
-    Err(AppError::new(502, format!("下载失败 [{}]: {}", url, last)))
-}
-
-/// 单文件下载：hash 一致跳过、断点续传、失败重试 3 次
+/// 单文件下载与批量下载共用断点续传和校验逻辑。
 pub async fn download_to(
     client: &reqwest::Client,
     url: &str,
     dest: &Path,
     expected: Option<&str>,
 ) -> AppResult<bool> {
-    download_to_tries(client, url, dest, expected, 3).await
+    let hash = expected.filter(|s| !s.is_empty());
+    if file_matches(dest, hash) {
+        return Ok(false);
+    }
+    let task = DlTask::new(url, dest.to_owned(), hash.map(str::to_owned), "文件");
+    native::download(
+        client,
+        std::slice::from_ref(&task.url),
+        &task,
+        &routing::Routes::new(false),
+        false,
+    ).await?;
+    Ok(true)
 }
 
-/// 这些资源在国内直连官方源经常需要等待超时，auto 模式优先走镜像。
+/// 未能测速或候选源表现相同时使用的初始顺序。
 fn prefer_mirror(url: &str) -> bool {
     [
         "resources.download.minecraft.net",
@@ -811,8 +712,7 @@ fn prefer_mirror(url: &str) -> bool {
 }
 
 /// 根据下载源设置生成候选地址列表（官方 / BMCLAPI / 备用地址）。
-fn candidate_urls(t: &DlTask) -> Vec<String> {
-    let mode = source_mode();
+fn candidate_urls(t: &DlTask, mode: &str) -> Vec<String> {
     let mirror = mirror_url(&t.url);
     let mut urls: Vec<String> = Vec::new();
     let push = |list: &mut Vec<String>, u: &str| {
@@ -826,7 +726,7 @@ fn candidate_urls(t: &DlTask) -> Vec<String> {
     } else if mode == "official" {
         push(&mut urls, &t.url);
     } else if prefer_mirror(&t.url) && mirror != t.url {
-        // auto：MC 资源/依赖优先 BMCLAPI，避免每个文件都先等官方源超时
+        // 同一批次共享源测速，完成后调度器会按结果重新排序。
         push(&mut urls, &mirror);
         push(&mut urls, &t.url);
     } else {
@@ -834,141 +734,15 @@ fn candidate_urls(t: &DlTask) -> Vec<String> {
         push(&mut urls, &mirror);
     }
     for a in &t.alt {
+        if mode == "official" && (a.starts_with(BMCLAPI) || a.starts_with("https://mod.mcimirror.top/")) {
+            continue;
+        }
         push(&mut urls, a);
         if mode != "official" {
             push(&mut urls, &mirror_url(a));
         }
     }
     urls
-}
-
-/// 调用 aria2c 多线程下载一个大文件。
-/// 失败时由调用方清理残留文件并回退到内置下载器。
-async fn aria2_download(exe: &Path, urls: &[String], t: &DlTask) -> AppResult<()> {
-    if urls.is_empty() {
-        return Err(AppError::api(format!("下载任务缺少地址: {}", t.name)));
-    }
-    let exe = exe.to_path_buf();
-    let dest = t.dest.clone();
-    let sha1 = t.sha1.clone();
-    let name = t.name.clone();
-    let urls = urls.to_vec();
-    let _permit = aria2_sem()
-        .acquire()
-        .await
-        .map_err(|e| AppError::inner(format!("aria2 并发控制失败: {}", e)))?;
-
-    tokio::task::spawn_blocking(move || {
-        let parent = dest
-            .parent()
-            .map(|p| p.to_path_buf())
-            .unwrap_or_else(|| PathBuf::from("."));
-        let _ = fs::create_dir_all(&parent);
-        let out_name = dest
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("download.bin")
-            .to_string();
-
-        let mut cmd = std::process::Command::new(&exe);
-        cmd.arg(format!("--dir={}", parent.display()));
-        cmd.arg(format!("--out={}", out_name));
-        cmd.args([
-            "--split=16",
-            "--max-connection-per-server=16",
-            "--min-split-size=1M",
-            "--continue=true",
-            "--allow-overwrite=true",
-            "--auto-file-renaming=false",
-            "--file-allocation=none",
-            "--max-tries=3",
-            "--retry-wait=2",
-            "--timeout=20",
-            "--connect-timeout=6",
-            "--console-log-level=warn",
-            "--summary-interval=0",
-            "--show-console-readout=false",
-            "--download-result=hide",
-        ]);
-        cmd.arg(format!("--user-agent={USER_AGENT}"));
-        let checksum = sha1.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        if let Some(h) = checksum {
-            // 启用证书校验和内容校验，握手失败时回退内置下载器。
-            cmd.arg("--check-integrity=true");
-            cmd.arg(format!("--checksum=sha-1={}", h));
-        }
-        for u in &urls {
-            cmd.arg(u);
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            // CREATE_NO_WINDOW：避免每次下载弹出黑色控制台窗口
-            cmd.creation_flags(0x08000000);
-        }
-
-        let output = cmd
-            .output()
-            .map_err(|e| AppError::inner(format!("启动 aria2 失败: {}", e)))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let detail: String = format!("{} {}", stderr, stdout).chars().take(300).collect();
-            return Err(AppError::inner(format!(
-                "aria2 下载失败: {}",
-                detail.trim()
-            )));
-        }
-        if let Some(h) = checksum {
-            if !file_matches(&dest, Some(h)) {
-                let _ = fs::remove_file(&dest);
-                return Err(AppError::inner(format!("aria2 校验失败: {}", name)));
-            }
-        }
-        Ok::<(), AppError>(())
-    })
-    .await
-    .map_err(|e| AppError::inner(format!("aria2 线程异常: {}", e)))??;
-    append_log("INFO", &format!("aria2 加速下载完成: {}", t.name));
-    Ok(())
-}
-
-async fn download_task(client: &reqwest::Client, t: &DlTask, aria2: Option<&Path>) -> AppResult<()> {
-    // 已存在且校验通过的大文件直接跳过，避免重复启动 aria2
-    if file_matches(&t.dest, t.sha1.as_deref()) {
-        return Ok(());
-    }
-    let urls = candidate_urls(t);
-    if urls.is_empty() {
-        return Err(AppError::api(format!("下载任务缺少地址: {}", t.name)));
-    }
-
-    // 大文件优先用 aria2 多线程；未找到 aria2 或失败时自动回退内置下载器
-    if let Some(exe) = aria2 {
-        match aria2_download(exe, &urls, t).await {
-            Ok(_) => return Ok(()),
-            Err(e) => {
-                append_log(
-                    "WARN",
-                    &format!("aria2 下载失败，回退内置下载器: {} ({})", t.name, e.msg),
-                );
-                let _ = fs::remove_file(&t.dest);
-                let _ = fs::remove_file(PathBuf::from(format!("{}.aria2", t.dest.display())));
-            }
-        }
-    }
-
-    let mut last: Option<AppError> = None;
-    let url_count = urls.len();
-    for (i, u) in urls.iter().enumerate() {
-        // 备用源只试一次以快速切镜像；最后一个可用源完整重试 3 次
-        let tries = if i + 1 == url_count { 3 } else { 1 };
-        match download_to_tries(client, u, &t.dest, t.sha1.as_deref(), tries).await {
-            Ok(_) => return Ok(()),
-            Err(e) => last = Some(e),
-        }
-    }
-    Err(last.unwrap_or_else(|| AppError::api(format!("没有可用下载地址: {}", t.url))))
 }
 
 /// 批量下载，默认 16 并发，推送 download-progress 事件
@@ -1025,62 +799,27 @@ async fn download_many_inner(
     if limit_kib == 0 {
         builder = builder.timeout(Duration::from_secs(900));
     }
-    let client = Arc::new(
-        builder
-            .connect_timeout(Duration::from_secs(4))
-            .read_timeout(Duration::from_secs(4))
-            .pool_max_idle_per_host(64)
-            .tcp_nodelay(true)
-            .user_agent(USER_AGENT)
-            .build()
-            .map_err(|e| AppError::inner(format!("初始化下载客户端失败: {}", e)))?,
-    );
-    let done = Arc::new(AtomicUsize::new(0));
-    let stage_name = stage.to_string();
-
+    let client = builder
+        .connect_timeout(Duration::from_secs(4))
+        .read_timeout(Duration::from_secs(4))
+        .pool_max_idle_per_host(64)
+        .tcp_nodelay(true)
+        .user_agent(USER_AGENT)
+        .build()
+        .map_err(|e| AppError::inner(format!("初始化下载客户端失败: {}", e)))?;
+    let mode = settings.download_source.as_str();
+    let automatic = matches!(mode, "" | "auto") && limit_kib == 0;
+    let adaptive = settings.download_concurrency == 0 && limit_kib == 0;
     let batch = crate::commands::transfers::Batch::start(limit_kib);
-    let has_external = aria2.is_some();
-    let handle = &batch;
-    let work = futures_util::stream::iter(tasks.into_iter().map(|t| {
-        let client = client.clone();
-        let done = done.clone();
-        let app = app.clone();
-        let stage_name = stage_name.clone();
-        let engine = aria2.as_deref().filter(|_| should_use_aria2(&t));
-        async move {
-            let r = handle.run(engine.is_some(), download_task(&client, &t, engine)).await;
-            if r.is_err() { return r; }
-            let d = done.fetch_add(1, Ordering::SeqCst) + 1;
-            // Limit UI work when thousands of small cached files finish together.
-            if d != 1 && d != total && !d.is_multiple_of((total / 240).max(1)) { return r; }
-            crate::commands::launch::track_files(d);
-            if let Some(h) = app {
-                let _ = h.emit(
-                    "download-progress",
-                    Progress {
-                        stage: stage_name,
-                        done: d,
-                        total,
-                        name: t.name.clone(),
-                    },
-                );
-            }
-            r
-        }
-    }))
-    .buffer_unordered(concurrency)
-    .collect::<Vec<AppResult<()>>>();
-    let results = batch.report(app.as_ref(),stage,total,has_external,work).await;
-
-    let mut first_error: Option<AppError> = None;
-    for r in results {
-        if let Err(e) = r {
-            if first_error.is_none() {
-                first_error = Some(e);
-            }
-        }
-    }
-    if let Some(e) = first_error {
+    let scheduler = scheduler::Scheduler {
+        batch: &batch,
+        client,
+        mode,
+        automatic,
+        aria2: aria2.as_deref(),
+        routes: routing::Routes::new(automatic),
+    };
+    if let Err(e) = scheduler.run(app.as_ref(), stage, tasks, concurrency, adaptive).await {
         if emit_error && !crate::commands::launch::is_cancelled() {
             if let Some(h) = app {
                 let _ = h.emit(

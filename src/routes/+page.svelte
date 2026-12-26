@@ -1,4 +1,9 @@
 <script lang="ts">
+  import { glass } from '$lib/stores/glass';
+  import type { ToolsProps } from '$lib/glass';
+  import Confirm from '$lib/components/Confirm.svelte';
+  import VersionIcon from '$lib/components/VersionIcon.svelte';
+  import { versionSubtitle } from '$lib/version-utils';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { selection as slideSelection } from '$lib/selection';
   import { importPack } from '$lib/modpacks';
@@ -31,6 +36,21 @@
     progressHint,
     finishProgressHint
   } from '$lib/stores/app';
+
+  const libraryTools: ToolsProps = {
+    label: '版本库操作',
+    items: [
+      { id: 'modpack', label: '下载整合包', icon: 'modpack' },
+      { id: 'import', label: '导入', icon: 'folder' }
+    ],
+    onAction(id) {
+      if (id === 'modpack') void goto('/download?tab=modpack');
+      if (id === 'import') void importPack();
+    }
+  };
+  function glassTools(node: HTMLElement) {
+    return $glass?.mountTools(node, libraryTools);
+  }
 
   const initialAccount = get(currentAccount);
   let loginKind = $state(initialAccount?.kind === 'microsoft' ? 'microsoft' : 'offline');
@@ -308,7 +328,7 @@
         <NavIcon name="offline" size={14} />离线
       </button>
     </div>
-    <div class="login">
+    <div class="login" class:identity={!busy && (loginKind === 'offline' || !!profile)}>
       {#if busy}
         <div class="launching">
           <div class="stage" role="status" aria-atomic="true">
@@ -353,6 +373,18 @@
       {/if}
     </div>
     <div class="launch-actions">
+      {#if selectedObj && !running}
+        <div class="current">
+          <span>当前版本</span>
+          <div class="current-version">
+            <VersionIcon loader={selectedObj.loader} kind={selectedObj.kind} icon={selectedObj.icon} size={32} />
+            <div class="metadata">
+              <strong class="truncate" title={selected}>{selected}</strong>
+              <span title={versionSubtitle(selectedObj)}>{versionSubtitle(selectedObj)}</span>
+            </div>
+          </div>
+        </div>
+      {/if}
       {#if running}
         <button class="btn btn-danger launch" onclick={() => (confirmStop = true)}>
           终止游戏
@@ -364,7 +396,7 @@
           aria-disabled={busy}
           onclick={() => launch()} title={attempt?.version || pendingVersion || selected}>
           {busy ? cancelling ? '正在取消…' : '正在启动…' : installing ? '安装中…' : '启动游戏'}
-          <span class="truncate">{attempt?.version || pendingVersion || selected}</span>
+          {#if busy}<span class="truncate">{attempt?.version || pendingVersion || selected}</span>{/if}
         </button>
       {:else}
         <button class="btn btn-primary launch" onclick={() => goto('/download')}>
@@ -391,12 +423,17 @@
         <h1>{versionCount ? '我的版本' : '开始游戏'}</h1>
         <p>{versionCount ? '单击选择版本，双击启动游戏' : '下载 Minecraft，或导入已有整合包。'}</p>
       </div>
-      <button class="btn btn-secondary" onclick={() => goto('/download?tab=modpack')}>
-        <NavIcon name="modpack" size={16} />下载整合包
-      </button>
-      <button class="btn btn-secondary" onclick={() => importPack()}>
-        <NavIcon name="folder" size={15} />导入
-      </button>
+      {#if $glass}
+        <div class="library-tools" use:glassTools></div>
+      {:else}
+        <div class="library-tools">
+          {#each libraryTools.items as item (item.id)}
+            <button class="btn btn-secondary" onclick={() => libraryTools.onAction(item.id)}>
+              <NavIcon name={item.icon} size={16} />{item.label}
+            </button>
+          {/each}
+        </div>
+      {/if}
       <GameUpdateNotice />
     </header>
     <HomeNotice />
@@ -439,13 +476,8 @@
 
 <VersionIconPicker version={iconTarget} onClose={() => (iconTarget = null)} onChanged={refreshVersions} />
 
-<Modal open={confirmStop} title="终止游戏" width={420} onClose={() => (confirmStop = false)}>
-  <p class="tip">游戏尚未保存的进度可能丢失，确认强制终止进程吗？</p>
-  {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (confirmStop = false)}>取消</button>
-    <button class="btn btn-danger" onclick={stopGame}>确认终止</button>
-  {/snippet}
-</Modal>
+<Confirm open={confirmStop} title="终止游戏？" description="强制终止游戏进程会丢失尚未保存的进度。"
+  confirmLabel="确认终止" onCancel={() => (confirmStop = false)} onConfirm={stopGame} />
 
 <Modal open={!!support} title={support==='author'?'支持 PCL 原作者':'支持 Minecraft 正版'} onClose={()=>support=null}>
   <p>你已经启动了 {launches} 次游戏。{support==='author'
@@ -458,9 +490,29 @@
 </Modal>
 
 <style>
-  .launch-left { flex-basis: clamp(254px, 28vw, 316px); padding: 17px; }
+  .launch-left {
+    flex-basis: clamp(246px, 26vw, 310px);
+    padding: var(--panel-pad);
+    gap: var(--panel-pad);
+    align-self: flex-start;
+    container-type: inline-size;
+    max-height: calc(100% - var(--space-pane) - 6px);
+  }
+  .launch-left > * { flex-shrink: 0; }
+  .current {
+    display: grid;
+    gap: var(--space-sm);
+    border-top: 1px solid var(--divider);
+    padding-block: var(--panel-pad) var(--space-xs);
+  }
+  .current > span, .metadata span { color: var(--muted); font-size: var(--fs-caption); }
+  .current-version { display: flex; gap: var(--space-md); align-items: center; min-width: 0; }
+  .metadata { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .metadata strong { font-size: var(--fs-body); font-weight: 650; }
   .library-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); padding-inline: 3px; }
-  .library-head div { flex: 1; min-width: 12em; }
+  .library-head > div:first-child { flex: 1; min-width: 12em; }
+  .library-tools { display: flex; gap: var(--space-sm); align-items: center; flex-wrap: wrap; }
+  .library-tools .btn { min-height: max(40px, 2em); }
   h1 { margin: 0; font-size: var(--fs-title); letter-spacing: var(--tracking-title); line-height: var(--lh-title); }
   .library-head p { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-label); }
   .first-steps { display: grid; padding: 0 8px 10px; }
@@ -473,26 +525,26 @@
     justify-content: center;
     gap: 8px;
   }
-  .login-kinds { border-radius: 99px; padding: 4px; gap: 0; background: var(--track-bg); }
+  .login-kinds { border-radius: var(--radius); padding: 4px; gap: 0; background: var(--track-bg); }
   .login-kinds button {
     flex: 1;
-    border-radius: 14px;
+    border-radius: var(--radius-sm);
     min-height: max(34px, calc(var(--fs-body) * 1.75));
     color: var(--primary-dim);
     padding: 0 12px;
   }
   .login-kinds button:hover { background: var(--pcl-hover); }
   .login-kinds button.chosen { color: var(--selected); font-weight: 650; }
-  .login {
-    position: relative;
-    flex: 1;
-    flex-direction: column;
-    min-height: 178px;
-    padding-bottom: 5px;
-    gap: 15px;
+  .login { position: relative; flex-direction: column; gap: var(--space-sm); }
+  .login.identity {
+    display: grid;
+    grid-template-columns: 48px minmax(0,1fr);
+    gap: var(--space-xs) var(--space-md);
   }
+  .identity .manage-account { justify-self: start; padding-inline: 0; }
   .avatar {
-    width: 64px; height: 64px; padding: 0;
+    grid-row: 1 / 3;
+    width: 48px; height: 48px; padding: 0;
     display: grid;
     place-items: center;
     filter: drop-shadow(0 2px 5px color-mix(in srgb, var(--primary) 20%, transparent));
@@ -502,11 +554,17 @@
   }
   .avatar :global(.acc-avatar) { border-radius: 0; overflow: visible; }
   .avatar :global(.acc-avatar)::after { inset: -4px; }
-  .player { width: 100%; height: max(38px, calc(var(--fs-body) * 1.9)); text-align: center; }
-  .player-name { font-size: 17px; max-width: 100%; }
+  .player { width: 100%; height: max(34px, calc(var(--fs-body) * 1.9)); }
+  @media (max-width: 990px) { .launch-left { flex-basis: 236px; } }
+  .login.identity:has(.player-name) { row-gap: 0; }
+  @container (max-width: 12em) {
+    .login.identity { grid-template-columns: minmax(0,1fr); justify-items: center; }
+    .identity .manage-account { justify-self: center; }
+  }
+  .player-name { font-size: var(--fs-heading); font-weight: 600; max-width: 100%; }
   .manage-account { font-size: var(--fs-label); }
   .launch-actions { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
-  .launch-actions .launch { border-radius: var(--radius); }
+  .launch-actions .launch { border-radius: var(--radius-sm); min-height: max(48px, 2.4em); height: auto; padding: var(--space-sm); }
   .version-buttons { flex-wrap: wrap; }
   .launch {
     flex-direction: column;
@@ -522,7 +580,7 @@
     font-size: var(--fs-caption);
     font-weight: 400;
     font-variant-numeric: tabular-nums;
-    max-width: 225px;
+    max-width: 100%;
   }
   /* The theme's primary icon normally participates in a horizontal button.
      This two-line action needs its own slot so the version stays visible. */
@@ -536,7 +594,7 @@
     top: calc(50% - 8px);
   }
   :global(html[data-ui-icon-slots~='primary']) .launch.btn-primary span { max-width: 100%; }
-  .version-buttons { gap: 10px; }
+  .version-buttons { gap: var(--space-sm); }
   .version-buttons button { flex: 1; min-height: 36px; min-width: calc(4em + 12px); padding-inline: var(--space-xs); }
   .version-buttons span { display: none; }
   :global(html[data-ui-enabled='true'][data-ui-icon-slots~='side3']) [data-icon-slot='side3'],

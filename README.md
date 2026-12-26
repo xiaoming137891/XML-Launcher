@@ -4,7 +4,13 @@ XML 是一款面向 Windows x64 的 Minecraft Java 版绿色启动器。**本启
 
 [赞助原作者龙腾猫跃](https://meloong.com/afd/a/LTCat) · [查看原版 PCL](https://github.com/Meloong-Git/PCL) · [PCL 许可与使用指南](static/pcl/LICENCE.txt)
 
-## XML 0.6.1
+## XML 0.7.0
+
+启动页左侧集中显示账号、当前版本和启动操作。右侧可单击选择版本，双击直接启动，也可以下载或导入整合包。
+
+在「设置 → 个性化」试用六套新主题，选择紧凑、标准或宽松的间距。液态玻璃默认关闭，打开后应用于主导航、首页工具栏和简短确认框。详见[外观说明](docs/UI-THEME.md)。
+
+此版本也包含[下载测速选源与断点续传保护](docs/ARIA2.md)和[联机辅助直连](docs/P2P.md)。旧版在线更新只替换主程序。使用辅助直连需要完整包内的 EasyTier 文件夹。
 
 现在可以导入只有一个实例的客户端 ZIP、为已有版本创建使用其他加载器的副本，在游戏启动前查看准备进度并取消。下载限速、最大并发文件数、常用目录和首次启动简体中文位于「设置 → 启动」。主页公告、标题栏和侧栏入口可在「设置 → 个性化」单独保存。游戏窗口标题可在「版本设置 → 概览 → 启动选项与描述」预览和修改。
 
@@ -12,10 +18,10 @@ XML 是一款面向 Windows x64 的 Minecraft Java 版绿色启动器。**本启
 
 ## 开始使用
 
-1. 从 [GitHub Releases 下载 XML.zip](https://github.com/xiaoming137891/XML-Launcher/releases/latest/download/XML.zip)，完整解压到可写目录，运行 `XML\XML.exe`。保留同目录下的 `aria2` 文件夹。
+1. 从 [GitHub Releases 下载 XML.zip](https://github.com/xiaoming137891/XML-Launcher/releases/latest/download/XML.zip)，完整解压到可写目录，运行 `XML\XML.exe`。保留同目录下的 `aria2` 和 `EasyTier` 文件夹。
 2. 在「启动」页登录微软账号或填写离线名称。请支持 Minecraft 正版。
 3. 从「启动 → 下载整合包」选择来源、游戏版本和加载器。打开项目详情后，可用「仅下载」保存原文件，或用「安装整合包」建立独立版本。已有 .mrpack 或 .zip 可以直接拖到窗口。只想玩原版时，打开「下载 → 原版游戏」。
-4. 回到「启动」，在左下角点「版本选择」，选好版本后点「启动游戏」。双击版本也可直接启动。
+4. 回到「启动」，在右侧选好版本后点「启动游戏」。双击版本也可直接启动。
 
 默认游戏目录是程序旁的 `.minecraft`，设置、账号和日志保存在 `PCLLauncherData`。可在「设置 → 关于」打开实际目录。迁移前请备份个人数据。分发时使用打包脚本生成的 ZIP，避免分享本机目录。
 
@@ -23,7 +29,7 @@ XML 是一款面向 Windows x64 的 Minecraft Java 版绿色启动器。**本启
 
 所有人使用同一个 `XML.exe`。打开「设置 → 更新」即可从 [XML-Launcher](https://github.com/xiaoming137891/XML-Launcher) 检查更新。默认使用 GitHub Releases，直连失败时会尝试官方 API。发布者提供 HTTPS 镜像后可在这里填写，清空即可恢复默认。更新前会校验签名和文件完整性。退出游戏并确认后才会替换启动器。
 
-「查看原版更新」仅打开 PCL 原版仓库。XML 独立发布，关闭 P2P 不影响更新。详见[更新与发布指南](docs/UPDATE.md)和[更新日志](docs/CHANGELOG.md)。
+「查看原版更新」仅打开 PCL 原版仓库。XML 独立发布。详见[更新与发布指南](docs/UPDATE.md)和[更新日志](docs/CHANGELOG.md)。
 
 ## 常用功能
 
@@ -39,7 +45,7 @@ XML 是一款面向 Windows x64 的 Minecraft Java 版绿色启动器。**本启
 
 ## 开发与构建
 
-前端使用 Svelte 5、SvelteKit、TypeScript 和 Vite，后端使用 Tauri 2 与 Rust。Windows 开发环境需要 Node.js、npm、Rust、MSVC C++ 构建工具和 WebView2。
+前端使用 Svelte 5、SvelteKit、TypeScript 和 Vite，后端使用 Tauri 2 与 Rust。可选的 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass) 控件由 React 19 与 Tailwind CSS 4 构建，使用本地资源按需加载。Windows 开发环境需要 Node.js、npm、Rust、MSVC C++ 构建工具和 WebView2。
 
 ```powershell
 npm ci

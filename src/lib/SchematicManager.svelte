@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Confirm from '$lib/components/Confirm.svelte';
   import NavIcon from '$lib/components/NavIcon.svelte';
   import { onMount, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -372,6 +373,7 @@
   }
 
   async function doDelete() {
+    deleteOpen = false;
     if (!selected || busy || loading) return;
     const target = version;
     const seq = versionSeq;
@@ -760,15 +762,10 @@
   {/snippet}
 </Modal>
 
-<Modal open={deleteOpen} title="删除投影" width={460} onClose={() => (deleteOpen = false)}>
-  <p class="danger-text">
-    确认删除 <b>{selected?.name}</b>？文件将从 schematics 目录永久移除，此操作不可恢复。
-  </p>
-  {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (deleteOpen = false)}>取消</button>
-    <button class="btn btn-danger" onclick={doDelete} disabled={busy}>{busy ? '删除中…' : '确认删除'}</button>
-  {/snippet}
-</Modal>
+<Confirm open={deleteOpen} title="删除投影？"
+  description="将从 schematics 目录永久删除「{selected?.name}」。"
+  confirmLabel="删除投影" disabled={busy || loading}
+  onCancel={() => (deleteOpen = false)} onConfirm={doDelete} />
 
 <style>
   .schematic-page {
@@ -777,7 +774,7 @@
     grid-template-columns: clamp(215px, 33%, 285px) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     flex: 1;
-    gap: 15px;
+    gap: var(--section-gap);
     min-width: 0;
     min-height: 0;
   }
@@ -794,27 +791,27 @@
   .panel-head button { flex: none; }
   .panel-title { flex: 1; min-width: 0; }
   .panel-title h2 { margin: 0; font-size: var(--fs-body); line-height: var(--lh-heading); font-weight: 600; }
-  .panel-title span { display: block; margin-top: 3px; color: var(--text-dim); font-size: 12px; }
+  .panel-title span { display: block; margin-top: 3px; color: var(--text-dim); font-size: var(--fs-caption); }
   .filter-row { flex: none; display: flex; align-items: center; position: relative; color: var(--text-dim); }
   .filter-row :global(svg) { position: absolute; left: 10px; pointer-events: none; }
   .filter-row .input { width: 100%; padding-left: 31px; }
   .tree { flex: 1; min-height: 80px; overflow-y: auto; overflow-x: hidden; }
   .tree-row {
     width: 100%;
-    min-height: 32px;
+    min-height: max(32px, calc(var(--row-height) - 16px));
     display: flex;
     align-items: center;
     gap: 5px;
     text-align: left;
     border-radius: 5px;
     color: var(--text);
-    font-size: 12px;
+    font-size: var(--fs-caption);
     padding-right: 5px;
   }
   .tree-row:hover, .tree-row:focus-visible { background: var(--pcl-hover); }
   .file-row.active { background: var(--pcl-active); color: var(--primary); }
   .row-name { flex: 1; min-width: 0; }
-  .row-count, .row-size { color: var(--text-dim); font-size: 10.5px; flex: none; }
+  .row-count, .row-size { color: var(--text-dim); font-size: var(--fs-caption); flex: none; }
   .chev {
     display: flex;
     transform: rotate(-90deg);
@@ -835,9 +832,9 @@
     padding-top: 7px;
     border-top: 1px solid var(--border);
   }
-  .btn-sm { padding: 0 5px; gap: 5px; font-size: 12px; }
+  .btn-sm { padding: 0 5px; gap: 5px; font-size: var(--fs-caption); }
   .danger { color: var(--err); }
-  .empty-formats { font-size: 11px; color: var(--text-dim); overflow-wrap: anywhere; }
+  .empty-formats { font-size: var(--fs-caption); color: var(--text-dim); overflow-wrap: anywhere; }
   .empty-state {
     display: flex;
     flex-direction: column;
@@ -845,7 +842,7 @@
     gap: 9px;
     margin: auto 0;
     text-align: center;
-    font-size: 13px;
+    font-size: var(--fs-label);
   }
   .viewer { container-type: inline-size; }
   .viewer.fullscreen {
@@ -864,7 +861,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 5px 8px;
-    font-size: 12px;
+    font-size: var(--fs-caption);
     color: var(--text-dim);
   }
   .tool-group { gap: 2px; }
@@ -875,7 +872,7 @@
     padding: 0 5px;
     border-radius: 4px;
     color: var(--text);
-    font-size: 12px;
+    font-size: var(--fs-caption);
   }
   .tool-group button:hover, .seg button:hover { background: var(--pcl-hover); }
   .tool-group button.active, .seg button.active { background: var(--pcl-active); color: var(--primary); }
@@ -898,7 +895,7 @@
     display: grid;
     place-items: center;
     color: var(--text-dim);
-    font-size: 13px;
+    font-size: var(--fs-label);
     text-align: center;
     padding: 12px;
   }
@@ -943,11 +940,11 @@
   .materials, .material-actions { margin-left: auto; }
   .materials[aria-expanded="true"] { background: var(--pcl-active); }
   .material-actions { display: flex; gap: 4px; }
-  .preview-meta { gap: 3px 8px; font-size: 11.5px; overflow-wrap: anywhere; }
+  .preview-meta { gap: 3px 8px; font-size: var(--fs-caption); overflow-wrap: anywhere; }
   .chip { padding: 2px 6px; border-radius: 4px; background: var(--pcl-hover); color: var(--primary); }
   .chip.warn { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
-  .preview-warning { font-size: 12px; color: var(--warn); line-height: 1.5; max-height: 3em; overflow: auto; overflow-wrap: anywhere; }
-  .preview-help { font-size: 11px; color: var(--text-dim); }
+  .preview-warning { font-size: var(--fs-caption); color: var(--warn); line-height: 1.5; max-height: 3em; overflow: auto; overflow-wrap: anywhere; }
+  .preview-help { font-size: var(--fs-caption); color: var(--text-dim); }
   .material-list {
     position: absolute;
     z-index: 3;
@@ -969,7 +966,7 @@
     padding: 3px 3px 3px 10px;
     border-bottom: 1px solid var(--border);
     background: var(--content-solid);
-    font-size: 12px;
+    font-size: var(--fs-caption);
     color: var(--text-dim);
   }
   .material-row {
@@ -978,16 +975,16 @@
     align-items: center;
     gap: 8px;
     padding: 5px 10px;
-    font-size: 12px;
+    font-size: var(--fs-caption);
   }
   .material-row:hover { background: var(--pcl-hover); }
   .material-name { min-width: 0; }
   .material-name:nth-last-child(2) { grid-column: 1 / span 2; }
-  .material-state { min-width: 0; font-family: monospace; font-size: 11px; color: var(--text-dim); }
+  .material-state { min-width: 0; font-family: monospace; font-size: var(--fs-caption); color: var(--text-dim); }
   .material-count { grid-column: 3; font-variant-numeric: tabular-nums; color: var(--primary); }
-  .block-more { font-size: 11px; color: var(--text-dim); padding: 5px 10px; }
-  .error-text, .danger-text { color: var(--err); font-size: 14px; line-height: 1.65; margin: 0; overflow-wrap: anywhere; }
-  .tip { color: var(--text-dim); font-size: 13px; line-height: 1.6; margin: 0 0 9px; }
+  .block-more { font-size: var(--fs-caption); color: var(--text-dim); padding: 5px 10px; }
+  .error-text { color: var(--err); font-size: var(--fs-body); line-height: 1.65; margin: 0; overflow-wrap: anywhere; }
+  .tip { color: var(--text-dim); font-size: var(--fs-label); line-height: 1.6; margin: 0 0 9px; }
   @container (max-width: 510px) {
     .viewer-toolbar .tool-label { display: none; }
     .viewer-toolbar .tool-group { gap: 1px; }

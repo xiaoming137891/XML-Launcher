@@ -39,7 +39,8 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 8px 10px;
+    min-height: var(--row-height);
+    padding: 6px var(--panel-pad);
     border-radius: 6px;
     text-align: left;
     color: var(--text-dim);

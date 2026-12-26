@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Confirm from '$lib/components/Confirm.svelte';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { importPack, importingPack } from '$lib/modpacks';
@@ -81,11 +82,11 @@
   async function doDeleteMod() {
     const m = deleteModTarget;
     if (!m || !modTarget) return;
+    deleteModTarget = null;
     const r = await call(CMD.deleteMod, { version: modTarget.name, file: m.file });
     if (r.code === 200) {
       hint('success', `已删除 ${m.name}`);
       mods = mods.filter((x) => x.file !== m.file);
-      deleteModTarget = null;
       await refresh();
     } else hint('error', r.msg);
   }
@@ -240,13 +241,10 @@
 </Modal>
 
 <!-- 删除 Mod 二次确认 -->
-<Modal open={deleteModTarget !== null} title="删除 Mod" width={420} onClose={() => (deleteModTarget = null)}>
-  <p class="danger-text">确认删除 <b>{deleteModTarget?.name}</b>（{deleteModTarget?.file}）？此操作不可恢复。</p>
-  {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (deleteModTarget = null)}>取消</button>
-    <button class="btn btn-danger" onclick={doDeleteMod}>确认删除</button>
-  {/snippet}
-</Modal>
+<Confirm open={deleteModTarget !== null} title="删除 Mod？"
+  description="将永久删除「{deleteModTarget?.name}」对应的文件 {deleteModTarget?.file}。"
+  confirmLabel="删除 Mod"
+  onCancel={() => (deleteModTarget = null)} onConfirm={doDeleteMod} />
 
 <style>
   .folders .pcl-nav-item {
@@ -257,7 +255,7 @@
   }
   .folders .location { min-height: 44px; text-align: left; }
   .folder-text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; }
-  .path { font-size: 12px; color: var(--text-dim); }
+  .path { font-size: var(--fs-caption); color: var(--text-dim); }
   .search { display: flex; position: relative; align-items: center; margin: 10px var(--space-sm); color: var(--text-dim); }
   .search :global(svg) { position: absolute; left: 10px; pointer-events: none; }
   .search input { width: 100%; padding-left: 29px; font-size: var(--fs-caption); }
@@ -265,16 +263,16 @@
   .centered { margin: auto; max-width: 100%; }
   .chip { font-variant-numeric: tabular-nums; font-size: var(--fs-caption); color: var(--text-dim); }
   .chip.bad { color: var(--err); }
-  .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 4px; color: var(--text); font-size: 13px; }
+  .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 4px; color: var(--text); font-size: var(--fs-label); }
   .empty h2 { width: 100%; text-align: center; font-size: var(--fs-title); font-weight: 600; letter-spacing: var(--tracking-title); line-height: var(--lh-title); margin: 0; padding-bottom: 9px; border-bottom: 2px solid var(--primary); }
   .empty p { margin: 0 10px; line-height: 1.8; }
   .empty .btn { min-width: 140px; height: 35px; }
   .mlist { max-height: 52vh; overflow: auto; }
-  .mrow { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-radius: 6px; }
+  .mrow { display: flex; min-height: var(--row-height); align-items: center; gap: 10px; padding: 5px 10px; border-radius: 6px; }
   .mrow:hover, .mrow:focus-within { background: var(--pcl-hover); }
   .mrow.broken { color: var(--err); }
   .mmain { flex: 1; min-width: 0; }
-  .mname { font-size: 14px; }
-  .mfile { font-size: 12px; color: var(--text-dim); }
-  .danger-text { color: var(--err); overflow-wrap: anywhere; font-size: 13px; margin: 0; }
+  .mname { font-size: var(--fs-body); }
+  .mfile { font-size: var(--fs-caption); color: var(--text-dim); }
+  .danger-text { color: var(--err); overflow-wrap: anywhere; font-size: var(--fs-label); margin: 0; }
 </style>

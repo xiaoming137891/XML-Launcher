@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Confirm from '$lib/components/Confirm.svelte';
   import { slideSwitch } from '$lib/fluid-controls';
   import { goto } from '$app/navigation';
   import { gameChannels, gameDownloadUrl, gameUpdates, setGameReminder, dismissGameReminder } from '$lib/gameUpdates';
@@ -264,16 +265,10 @@
   <p class="muted">在浏览器中查看龙腾猫跃的原版仓库。原版与 XML 独立更新。</p>
 </MyCard>
 
-<Modal open={confirmInstall} title="安装更新并重启？" onClose={() => (confirmInstall = false)}>
-  将关闭当前启动器，替换为 v{latest?.version} 并重新启动。请先保存未完成的操作。
-  {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (confirmInstall = false)}>稍后安装</button>
-    <button class="btn btn-primary" disabled={busy} onclick={() => {
-      confirmInstall = false;
-      void installUpdate();
-    }}>确认安装</button>
-  {/snippet}
-</Modal>
+<Confirm open={confirmInstall} title="安装更新并重启？"
+  description="将关闭启动器并安装 v{latest?.version}。请先保存未完成的操作。"
+  confirmLabel="安装并重启" disabled={busy}
+  onCancel={() => (confirmInstall = false)} onConfirm={() => { confirmInstall = false; void installUpdate(); }} />
 
 <Modal open={confirmPublish} title="确认公开发布？" width={520} onClose={() => (confirmPublish = false)}>
   将在 GitHub 仓库 <strong>{updates.config?.repository}</strong> 公开发布 {APP_NAME} v{version}。

@@ -2,7 +2,7 @@
  * XML · 皮肤主题控制（独立脚本，不依赖任何业务代码）
  * ----------------------------------------------------------------------------
  * 能力：
- *   - 磨砂玻璃 / 纯色面板两套主题，各 5 个预设
+ *   - 6 套地形主题与 10 套经典预设，独立的列表密度和液态玻璃偏好
  *   - 跟随系统 / 手动浅色深色
  *   - 全局背景图（4 种填充模式）、头像与图标自定义
  *   - 皮肤模板的保存 / 应用 / 删除
@@ -145,6 +145,37 @@
   };
 
   var SOLID_PRESETS = {
+    // 内置模板只提供双色配色，保留个人背景、图标和字体，不占用快照名额。
+    'spruce': {
+      name: '云杉林', featured: true,
+      light: { base: '#e4f0e9', panel: '#f6fcf8', text: '#15332b', dim: '#425e54', primary: '#116143' },
+      dark: { base: '#101d1a', panel: '#192e27', text: '#e5f4ed', dim: '#b0cfc2', primary: '#71dcaf' }
+    },
+    'terracotta': {
+      name: '赤陶峡谷', featured: true,
+      light: { base: '#f5e9df', panel: '#fff9f3', text: '#39231b', dim: '#684f41', primary: '#914022' },
+      dark: { base: '#211713', panel: '#34231c', text: '#fbf1e6', dim: '#d5b8a5', primary: '#ffad82' }
+    },
+    'prismarine': {
+      name: '海晶石', featured: true,
+      light: { base: '#def0f1', panel: '#f4fcfd', text: '#143039', dim: '#375967', primary: '#046070' },
+      dark: { base: '#0b1b24', panel: '#13313a', text: '#e3f7fa', dim: '#a5cbd2', primary: '#6cdae5' }
+    },
+    'cherry': {
+      name: '樱花谷', featured: true,
+      light: { base: '#f9e9ef', panel: '#fff8fb', text: '#39202e', dim: '#694859', primary: '#94345b' },
+      dark: { base: '#22131f', panel: '#362032', text: '#fcebf6', dim: '#dcb7cc', primary: '#ffa4cd' }
+    },
+    'end-city': {
+      name: '末地城', featured: true,
+      light: { base: '#ece8f7', panel: '#faf8ff', text: '#2b2242', dim: '#564b73', primary: '#5e44a8' },
+      dark: { base: '#1d172b', panel: '#2b2441', text: '#f4edff', dim: '#c5bcdf', primary: '#c1a8ff' }
+    },
+    'lapis': {
+      name: '青金矿', featured: true,
+      light: { base: '#e3edfa', panel: '#f6faff', text: '#142c4a', dim: '#415675', primary: '#1a519b' },
+      dark: { base: '#111b2c', panel: '#192941', text: '#e7f1ff', dim: '#b3cae7', primary: '#90c0ff' }
+    },
     'pure-white': {
       name: '纯白',
       light: { base: '#e9edf4', panel: '#ffffff', text: '#1b2430', dim: '#5b6676', primary: '#2f7fe0' },
@@ -270,6 +301,8 @@
       version: 1,
       // 默认关闭：加载原版深色界面，只有用户主动选择皮肤后才生效
       enabled: false,
+      density: 'standard',
+      liquidGlass: false,
       category: 'glass',
       preset: 'deep-space',
       mode: 'system',
@@ -319,6 +352,8 @@
     return {
       version: 1,
       enabled: !!c.enabled,
+      density: c.density,
+      liquidGlass: c.liquidGlass,
       category: c.category === 'solid' ? 'solid' : 'glass',
       preset: c.preset,
       mode: c.mode,
@@ -338,6 +373,8 @@
     var cfg = {
       version: 1,
       enabled: !!src.enabled,
+      density: src.density === 'compact' || src.density === 'comfortable' ? src.density : 'standard',
+      liquidGlass: src.liquidGlass === true,
       category: src.category === 'solid' ? 'solid' : 'glass',
       preset: typeof src.preset === 'string' ? src.preset : '',
       mode: ['system', 'light', 'dark'].indexOf(src.mode) >= 0 ? src.mode : 'system',
@@ -354,8 +391,8 @@
         : []
     };
 
-    if (cfg.category === 'glass' && !GLASS_PRESETS[cfg.preset]) cfg.preset = 'deep-space';
-    if (cfg.category === 'solid' && !SOLID_PRESETS[cfg.preset]) cfg.preset = 'deep-gray';
+    if (cfg.category === 'glass' && !Object.hasOwn(GLASS_PRESETS, cfg.preset)) cfg.preset = 'deep-space';
+    if (cfg.category === 'solid' && !Object.hasOwn(SOLID_PRESETS, cfg.preset)) cfg.preset = 'deep-gray';
 
     cfg.background.image = typeof cfg.background.image === 'string' ? cfg.background.image : '';
     cfg.background.fill = ['cover', 'contain', 'stretch', 'tile'].indexOf(cfg.background.fill) >= 0
@@ -647,10 +684,20 @@
     }
   }
 
+  // 这两项属于设备偏好。关闭自定义配色和切换模板均不影响它们。
+  function applyPreferences() {
+    var root = document.documentElement;
+    if (root.dataset.density !== config.density) root.dataset.density = config.density;
+    var liquid = String(config.liquidGlass);
+    if (root.dataset.liquidGlass !== liquid) root.dataset.liquidGlass = liquid;
+  }
+
   function applyVisual() {
     var root = document.documentElement;
+    applyPreferences();
     if (!config.enabled) {
       clearVisual();
+      if (config.mode !== 'system') root.setAttribute('data-ui-mode', config.mode);
       return;
     }
 
@@ -767,6 +814,7 @@
       return {
         id: id,
         name: p.name,
+        featured: p.featured === true,
         light: {
           base: p.light.base,
           panel: p.light.panelRgb ? rgbToHex(p.light.panelRgb) : p.light.panel,
@@ -809,13 +857,20 @@
   function applyPreset(category, id) {
     var cat = category === 'solid' ? 'solid' : 'glass';
     var source = cat === 'solid' ? SOLID_PRESETS : GLASS_PRESETS;
+    if (!Object.hasOwn(source, id)) return getConfig();
     var preset = source[id];
-    if (!preset) return getConfig();
 
     var next = cloneConfig(config);
     next.enabled = true;
     next.category = cat;
     next.preset = id;
+    if (preset.featured) {
+      // 清除单色覆盖，浅色和深色才能各自跟随模板。
+      next.background.customColor = false;
+      next.typography.textColor = next.typography.dimColor = '';
+      next.navigation.textColor = next.navigation.dimColor = '';
+      next.navigation.activeColor = next.navigation.accentColor = '';
+    }
     if (cat === 'glass') {
       Object.assign(next.glass, preset.defaults);
     } else {
@@ -825,6 +880,18 @@
       next.solid.border = 0.12;
     }
     return apply(next);
+  }
+
+  function setPreferences(patch) {
+    // 切换间距和渲染方式时不重写整套颜色、图标和大体积背景图。
+    if (['compact', 'standard', 'comfortable'].indexOf(patch.density) >= 0) {
+      config.density = patch.density;
+    }
+    if (typeof patch.liquidGlass === 'boolean') config.liquidGlass = patch.liquidGlass;
+    applyPreferences();
+    scheduleSave();
+    notify();
+    return getConfig();
   }
 
   function setMode(mode) {
@@ -955,6 +1022,7 @@
   }
 
   function saveTemplate(name) {
+    if (config.templates.length >= MAX_TEMPLATES) return null;
     var entry = {
       id: 'tpl-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7),
       name: String(name || '').trim() || '未命名模板',
@@ -962,8 +1030,7 @@
       data: snapshot()
     };
     var next = cloneConfig(config);
-    next.enabled = true;
-    next.templates = [entry].concat(next.templates).slice(0, MAX_TEMPLATES);
+    next.templates = [entry].concat(next.templates);
     config = normalizeConfig(next);
     applyVisual();
     scheduleSave();
@@ -977,7 +1044,9 @@
     });
     if (!found || !found.data) return getConfig();
     var next = normalizeConfig(found.data);
-    next.enabled = true;
+    next.enabled = found.data.enabled !== false;
+    next.density = config.density;
+    next.liquidGlass = config.liquidGlass;
     next.templates = config.templates.slice();
     return apply(next);
   }
@@ -1043,7 +1112,7 @@
    * 按图片平均亮度自动选择深色/浅色文字，避免导航和选项卡看不清。
    */
   async function autoFixTextContrast() {
-    if (!config.enabled || !config.background.image) return false;
+    if (!config.enabled || config.category === 'solid' || !config.background.image) return false;
     if (
       config.typography.textColor ||
       config.typography.dimColor ||
@@ -1126,8 +1195,8 @@
     var mq = window.matchMedia('(prefers-color-scheme: dark)');
     var onSystemThemeChange = function (event) {
       systemDark = !!event.matches;
-      if (config.enabled && config.mode === 'system') {
-        applyVisual();
+      if (config.mode === 'system') {
+        if (config.enabled) applyVisual();
         notify();
       }
     };
@@ -1147,6 +1216,7 @@
     getConfig: getConfig,
     getPresets: getPresets,
     getTemplates: getTemplates,
+    maxTemplates: MAX_TEMPLATES,
     getResolvedMode: resolveMode,
     isGlassSupported: function () {
       return glassSupported;
@@ -1160,6 +1230,7 @@
     },
     apply: apply,
     setCategory: setCategory,
+    setPreferences: setPreferences,
     applyPreset: applyPreset,
     setMode: setMode,
     setBackground: setBackground,
@@ -1186,6 +1257,7 @@
    * 启动：先用本地缓存立即恢复，再从 Tauri 数据目录读取权威配置
    * ----------------------------------------------------------------------- */
   async function init() {
+    applyPreferences();
     var cached = readLocal();
     if (cached) {
       try {

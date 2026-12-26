@@ -19,8 +19,8 @@
   import { versions, currentVersion, settings, hint } from '$lib/stores/app';
 
   const rooms = [
-    { tab: 'create', icon: 'createRoom', title: '创建房间', description: '开放单人世界，生成好友邀请码' },
-    { tab: 'join', icon: 'joinRoom', title: '加入房间', description: '使用邀请码、扫描局域网或手动连接' }
+    { tab: 'create', icon: 'createRoom', title: '创建房间', description: '开放单人世界，生成邀请码发给朋友' },
+    { tab: 'join', icon: 'joinRoom', title: '加入房间', description: '输入邀请码、查找局域网世界或手动连接' }
   ];
   const transfer = { tab: 'transfer', icon: 'transfer', title: 'P2P 文件传输' };
   const options = [...rooms, transfer];
@@ -192,16 +192,20 @@
   </svg>
 {/snippet}
 
+{#snippet versionLink()}
+  <a class="room-version" href="/version-manage" title={target || '选择游戏版本'}>
+    <span>{target ? '当前版本' : '选择游戏版本'}</span>
+    {#if target}<strong class="truncate">{target}</strong>{/if}
+    {@render forward()}
+  </a>
+{/snippet}
+
 {#if !tab}
   <section class="multiplayer room-select" aria-label="联机">
     <div class="room-hub">
       <header class="room-heading">
-        <div class="room-intro">
-          <h1>和朋友一起玩</h1>
-          <div class="room-version">
-            <span>{target ? `当前版本　${target}` : '尚未选择游戏版本'}</span>
-          </div>
-        </div>
+        <h1>和朋友一起玩</h1>
+        {@render versionLink()}
       </header>
       <div class="room-cards">
         {#each rooms as room (room.tab)}
@@ -209,33 +213,52 @@
             <span class="room-icon"><NavIcon name={room.icon} size={25} /></span>
             <span class="room-info">
               <span class="room-title">{room.title}</span>
-              <span class="room-description">{room.description}</span>
+              <span class="room-description">{p2pEnabled ? room.description :
+                room.tab === 'create' ? '分享本机地址和游戏端口' : '查找局域网世界或手动连接'}</span>
             </span>
             {@render forward()}
           </a>
         {/each}
       </div>
-      <a class="room-card room-transfer" href="/multiplayer?tab={transfer.tab}">
-        <span class="room-icon"><NavIcon name={transfer.icon} size={22} /></span>
-        <span class="room-info">
-          <span class="room-title">{transfer.title}</span>
-          <span class="room-description">用分享码收发模组、地图和整合包</span>
-        </span>
-        {@render forward()}
-      </a>
+      <div class="tools">
+        <a class="room-card room-transfer" href="/multiplayer?tab={transfer.tab}">
+          <span class="room-icon"><NavIcon name={transfer.icon} size={22} /></span>
+          <span class="room-info">
+            <span class="room-title">{transfer.title}</span>
+            <span class="room-description">用分享码收发模组、地图和整合包</span>
+          </span>
+          {@render forward()}
+        </a>
+        <div class="network" role="status">
+          <span>
+            <i class="node-dot" class:on={!!p2p?.preferred_ip}></i>
+            {p2pLoading ? '正在检查本机地址…' : p2p?.kind === 'virtual' ? '已检测到虚拟网卡' :
+              p2p?.preferred_ip ? '已获取局域网地址' : '未检测到本机地址'}
+          </span>
+          <span>
+            <i class="node-dot" class:on={!!p2p?.node_running}></i>
+            {p2p?.node_running ? 'P2P 节点已启动' : p2pLoading ? '正在检查节点…' :
+              !p2pEnabled ? 'P2P 已关闭' : p2p ? 'P2P 节点按需启动' : '节点状态未知'}
+          </span>
+          <a href="/settings?tab=launch">启动设置</a>
+        </div>
+      </div>
     </div>
   </section>
 {:else}
   <div class="multiplayer pcl-pane" use:navigatePane={[options.findIndex(item => item.tab === tab), 0]}>
-    <nav use:arrowFocus={'horizontal'} class="room-tabs" use:slideSelection aria-label="联机功能">
-      <a href="/multiplayer" data-sveltekit-replacestate class="return"><NavIcon name="back" size={15} />返回联机</a>
-      {#each options as item (item.tab)}
-        <a href="/multiplayer?tab={item.tab}" data-sveltekit-replacestate data-sveltekit-keepfocus class:active={item.tab === tab}
-          aria-current={item.tab === tab ? 'page' : undefined}>
-          <NavIcon name={item.icon} size={16} />{item.title}
-        </a>
-      {/each}
-    </nav>
+    <div class="room-heading">
+      <nav use:arrowFocus={'horizontal'} class="room-tabs" use:slideSelection aria-label="联机功能">
+        <a href="/multiplayer" data-sveltekit-replacestate class="return"><NavIcon name="back" size={15} />返回联机</a>
+        {#each options as item (item.tab)}
+          <a href="/multiplayer?tab={item.tab}" data-sveltekit-replacestate data-sveltekit-keepfocus class:active={item.tab === tab}
+            aria-current={item.tab === tab ? 'page' : undefined}>
+            <NavIcon name={item.icon} size={16} />{item.title}
+          </a>
+        {/each}
+      </nav>
+      {#if tab !== 'transfer'}{@render versionLink()}{/if}
+    </div>
     {#if tab === 'create' || tab === 'join'}
       <GameRoom creating={tab === 'create'} enabled={p2pEnabled} bind:gamePort {validPort} {copyText} refreshNode={loadP2p} />
     {/if}
@@ -301,12 +324,13 @@
             </div>
           {:else if p2p.needs_selection || showAdapterPicker}
             <div class="adapter-picker">
-              <div class="adapter-title">检测到多个虚拟网卡，请选择用于联机的网卡：</div>
+              <div class="adapter-title">选择联机使用的虚拟网卡</div>
               {#each p2p.adapters.filter((a) => a.is_virtual) as a (a.name)}
                 <button
                   type="button"
                   class="adapter-row"
                   class:selected={p2p.selected_adapter?.name === a.name}
+                  aria-pressed={p2p.selected_adapter?.name === a.name}
                   onclick={() => chooseAdapter(a.name)}
                 >
                   <span class="adapter-name">{a.name}</span>
@@ -317,7 +341,7 @@
             </div>
           {:else if p2p.selected_adapter}
             <div class="adapter-current">
-              当前网卡：<span class="mono">{p2p.selected_adapter.name} · {p2p.selected_adapter.ip}</span>
+              当前网卡 <span class="mono">{p2p.selected_adapter.name} · {p2p.selected_adapter.ip}</span>
               <button class="btn btn-text btn-sm" onclick={() => (showAdapterPicker = true)}>更换</button>
             </div>
           {/if}
@@ -348,7 +372,7 @@
         {/snippet}
 
         {#if p2p?.node_running}
-          <div class="p2p-node-row">
+          <div class="p2p-node-row" role="status">
             <span class="node-dot on"></span>
             <span>P2P 节点已启动</span>
             {#if p2p.node_id}
@@ -356,7 +380,7 @@
             {/if}
           </div>
         {:else}
-          <div class="transfer-offline">
+          <div class="transfer-offline" role="status">
             {#if p2pEnabled}
               <span>P2P 节点尚未启动。</span>
               <button class="btn btn-secondary btn-sm" onclick={ensureNode} disabled={nodeStarting}>
@@ -372,7 +396,7 @@
         <div class="transfer-grid">
           <div class="transfer-block">
             <div class="transfer-title">发送文件</div>
-            <div class="transfer-sub">支持任意文件：Mod、整合包、地图、材质包等。</div>
+            <div class="transfer-sub">可发送模组、整合包、地图和材质包等文件。</div>
             <button class="btn btn-secondary" onclick={pickAndShare} disabled={shareBusy || !p2p?.node_running}>
               {shareBusy ? '正在生成…' : '选择文件并生成分享码'}
             </button>
@@ -436,66 +460,63 @@
         </div>
       </MyCard>
     {:else if tab === 'join'}
-      <MyCard title="局域网世界" subtitle="请先连接到房主所在的局域网或虚拟局域网。">
-        {#snippet actions()}
-          <button class="btn btn-secondary" onclick={scan} disabled={scanning}>
-            <NavIcon name="search" size={14} />{scanning ? '扫描中…' : '扫描局域网世界'}
-          </button>
-        {/snippet}
+      <div class="join-options">
+        <MyCard title="局域网世界" subtitle="先和房主连接同一个局域网。">
+          {#snippet actions()}
+            <button class="btn btn-secondary" onclick={scan} disabled={scanning}>
+              <NavIcon name="search" size={14} />{scanning ? '扫描中…' : '扫描局域网世界'}
+            </button>
+          {/snippet}
 
-        <div role="status" aria-live="polite">
-          {#if scanning}
-            <LoadingSpinner text="正在监听局域网广播…" />
-          {:else if worlds.length === 0}
-            <div class="empty">
-              <div class="empty-icon">
-                <NavIcon name="globe" size={30} />
-              </div>
-              {#if scanResult === 'error'}
-                <div class="empty-sub">扫描失败</div>
-                <div class="empty-tip">{scanError}</div>
-              {:else if scanResult === 'empty'}
-                <div class="empty-sub">没有发现可加入的世界</div>
-                <div class="empty-tip">请房主在游戏中选择「对局域网开放」，然后重新扫描。</div>
-              {:else}
-                <div class="empty-sub">点击「扫描局域网世界」查找房间</div>
-                <div class="empty-tip">已有服务器地址？可在下方手动输入。</div>
-              {/if}
-            </div>
-          {:else}
-            <div class="world-list">
-              {#each worlds as w (w.address)}
-                <div class="world-row">
-                  <div class="world-icon">
-                    <NavIcon name="globe" size={18} />
-                  </div>
-                  <div class="world-main">
-                    <div class="world-title truncate">{w.motd}</div>
-                    <div class="world-address">{w.address}</div>
-                  </div>
-                  <button class="btn btn-secondary btn-sm" onclick={() => copyText(w.address, '房间地址')}>复制地址</button>
+          <div role="status" aria-live="polite">
+            {#if scanning}
+              <LoadingSpinner text="正在监听局域网广播…" />
+            {:else if worlds.length === 0}
+              <div class="empty">
+                <div class="empty-icon">
+                  <NavIcon name="globe" size={30} />
                 </div>
-              {/each}
-            </div>
-          {/if}
-        </div>
-      </MyCard>
-
-      <MyCard title="手动加入" subtitle="复制地址后，在游戏的「多人游戏」中选择「直接连接」。">
-        <form class="manual-row" onsubmit={(e) => { e.preventDefault(); if (manual.trim()) void copyText(manual.trim(), '服务器地址'); }}>
-          <input class="input grow" bind:value={manual} aria-label="服务器地址" placeholder="例如 127.0.0.1:25565" />
-          <button class="btn btn-secondary" disabled={!manual.trim()} type="submit">复制地址</button>
-        </form>
-        <div class="manual-actions">
-          <button class="btn btn-secondary" onclick={() => goto('/')}>回到主页启动游戏</button>
-          <button class="btn btn-text" onclick={() => goto('/version-manage')}>选择版本</button>
-        </div>
-        <div class="tip-block">
-          <div class="target-line">
-            当前启动版本：<span class="mono">{target || '未选择'}</span>
+                {#if scanResult === 'error'}
+                  <div class="empty-sub">扫描失败</div>
+                  <div class="empty-tip">{scanError}</div>
+                {:else if scanResult === 'empty'}
+                  <div class="empty-sub">没有发现可加入的世界</div>
+                  <div class="empty-tip">请房主在游戏中选择「对局域网开放」，然后重新扫描。</div>
+                {:else}
+                  <div class="empty-sub">扫描后会在这里列出可加入的世界</div>
+                  <div class="empty-tip">也支持好友所在的虚拟局域网。</div>
+                {/if}
+              </div>
+            {:else}
+              <div class="world-list">
+                {#each worlds as w (w.address)}
+                  <div class="world-row">
+                    <div class="world-icon">
+                      <NavIcon name="globe" size={18} />
+                    </div>
+                    <div class="world-main">
+                      <div class="world-title truncate">{w.motd}</div>
+                      <div class="world-address">{w.address}</div>
+                    </div>
+                    <button class="btn btn-secondary btn-sm" onclick={() => copyText(w.address, '房间地址')}>复制地址</button>
+                  </div>
+                {/each}
+              </div>
+            {/if}
           </div>
-        </div>
-      </MyCard>
+        </MyCard>
+
+        <MyCard title="手动加入" subtitle="在游戏中选择「多人游戏 → 直接连接」，粘贴下方地址。">
+          <form class="manual-row" onsubmit={(e) => { e.preventDefault(); if (manual.trim()) void copyText(manual.trim(), '服务器地址'); }}>
+            <input class="input grow" bind:value={manual} aria-label="服务器地址" placeholder="例如 127.0.0.1:25565" />
+            <button class="btn btn-secondary" disabled={!manual.trim()} type="submit">复制地址</button>
+          </form>
+          <div class="manual-actions">
+            <button class="btn btn-secondary" onclick={() => goto('/')}>回到主页启动游戏</button>
+            <button class="btn btn-text" onclick={() => goto('/version-manage')}>选择版本</button>
+          </div>
+        </MyCard>
+      </div>
     {/if}
   </div>
 {/if}
@@ -504,7 +525,6 @@
   .multiplayer {
     --accent: var(--primary-dim);
     --soft: color-mix(in srgb, var(--primary) 10%, var(--content-solid));
-    --line: var(--border);
     --panel: var(--bg-deep);
     color: var(--text);
     font-size: var(--fs-body);
@@ -517,126 +537,166 @@
     flex: 1;
     min-height: 0;
     min-width: 0;
-    padding: clamp(18px, 4vw, 48px);
+    padding: var(--space-pane);
     overflow: auto;
   }
   .room-hub {
-    width: min(100%, 712px);
+    width: min(100%, 840px);
     margin: auto;
     min-width: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: var(--section-gap);
   }
   .room-heading {
-    padding: 0 var(--space-sm);
-    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    flex: none;
+    justify-content: space-between;
+    gap: var(--space-sm) var(--panel-pad);
+    min-width: 0;
   }
+  .room-hub .room-heading { min-height: var(--row-height); }
   :global(html[data-ui-enabled="true"]) .room-heading {
-    padding: 8px 24px;
-    background: var(--panel);
-    border-radius: 18px;
-    margin-bottom: 0;
+    padding: var(--space-sm) var(--panel-pad);
+    background: var(--content-solid);
+    border-radius: var(--radius);
   }
-  .room-intro { min-width: 0; }
-  h1 { font-size: 2.1em; font-weight: 650; line-height: var(--lh-title); letter-spacing: var(--tracking-title); margin: 0; }
+  h1 {
+    font-size: var(--fs-title);
+    font-weight: 650;
+    line-height: var(--lh-title);
+    letter-spacing: var(--tracking-title);
+    margin: 0;
+  }
   .room-version {
-    display: flex; align-items: center; gap: 9px;
-    margin-top: .85em; font-size: 1em; color: var(--text);
+    display: flex;
+    align-items: center;
+    min-height: max(32px, 2em);
+    gap: var(--space-sm);
+    padding: var(--space-xs) var(--space-sm);
+    border-radius: var(--radius-sm);
+    font-size: var(--fs-label);
+    color: var(--muted);
+    white-space: nowrap;
+    max-width: min(100%, 24em);
   }
+  .room-version strong { color: var(--text); }
+  .room-version .forward { width: 14px; flex: none; }
+  .room-version:hover { background: var(--soft); }
+  .room-version:hover strong, .network a:hover { color: var(--accent); text-decoration: underline; }
   #lan-port { width: 100%; }
-  .room-cards {
+  .room-cards, .join-options {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21em), 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22em), 1fr));
+    gap: var(--section-gap);
+    flex: none;
   }
   .room-card {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 1.2em 12px;
+    gap: var(--panel-pad);
     min-width: 0;
-    padding: 1.65em 1.8em;
+    padding: calc(var(--panel-pad) + var(--space-sm));
     background: var(--content-solid);
-    border-radius: 18px;
+    border-radius: var(--radius);
     color: var(--text);
     border: 1px solid transparent;
     box-shadow: var(--shadow-1);
     --press-scale: .985;
   }
   .room-icon {
-    color: var(--accent); background: var(--soft);
-    width: 46px; height: 46px; border-radius: 13px;
-    display: grid; place-items: center;
+    color: var(--accent);
+    background: var(--soft);
+    width: max(42px, calc(var(--row-height) - 8px));
+    aspect-ratio: 1;
+    border-radius: var(--radius);
+    display: grid;
+    place-items: center;
   }
-  .room-info { grid-column: 1 / -1; display: grid; gap: .36em; min-width: 0; }
-  .room-title { font-size: 1.36em; line-height: 1.35; font-weight: 600; }
+  .room-info { grid-column: 1 / -1; display: grid; gap: var(--space-xs); min-width: 0; }
+  .room-title { font-size: calc(var(--fs-heading) * 1.2); line-height: var(--lh-heading); font-weight: 650; }
   .room-description { color: var(--muted); }
-  .forward { grid-column: 2; grid-row: 1; color: var(--muted); }
+  .room-card .forward { grid-column: 2; grid-row: 1; color: var(--muted); }
+  .tools { border-radius: var(--radius); background: var(--content-solid); box-shadow: var(--shadow-1); }
   .room-transfer {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 16px; padding-block: 1.18em;
+    padding-block: var(--panel-pad);
+    box-shadow: none;
   }
-  .room-transfer .room-icon { height: 38px; width: 46px; background: transparent; }
+  .room-transfer .room-icon { background: transparent; }
   .room-transfer .room-info { grid-column: 2; display: flex; align-items: baseline; flex-wrap: wrap; gap: .25em 1.15em; }
-  .room-transfer .room-title { font-size: 1.1em; }
+  .room-transfer .room-title { font-size: var(--fs-heading); }
   .room-transfer .forward { grid-column: 3; }
-  .room-card:hover, .room-card:focus-visible {
-    border-color: var(--accent);
-    box-shadow: var(--shadow-2);
+  .network {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: var(--space-xs) calc(var(--panel-pad) + var(--space-sm));
+    min-height: var(--row-height);
+    gap: var(--space-xs) calc(var(--panel-pad) * 1.5);
+    color: var(--muted);
+    font-size: var(--fs-label);
+    border-top: 1px solid var(--divider);
   }
+  .network span { display: inline-flex; align-items: center; gap: var(--space-sm); }
+  .network a { display: inline-flex; align-items: center; min-height: 32px; margin-left: auto; color: var(--accent); }
+  .room-card:hover, .room-card:focus-visible { border-color: var(--accent); background: var(--card-hover); }
   .room-card:is(:hover, :focus-visible) :is(.room-title, .forward) { color: var(--accent); }
   .room-card:active, .room-tabs a:active { background: var(--soft); }
   .multiplayer a:focus-visible, .multiplayer :is(button, input, textarea):focus-visible {
-    outline: 3px solid var(--accent);
-    outline-offset: 3px;
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .room-tabs {
     display: flex;
-    gap: 5px;
+    gap: var(--space-xs);
     align-items: center;
     flex-wrap: wrap;
-    align-self: flex-start;
     background: var(--content-solid);
-    border-radius: 13px;
-    padding: 6px;
+    border-radius: var(--radius);
+    padding: var(--space-xs);
   }
   .room-tabs a {
-    display: flex; align-items: center; gap: 7px; min-height: 36px;
-    padding: .42em .85em; border-radius: 8px; color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    min-height: max(32px, calc(var(--row-height) - 14px));
+    padding: .42em .85em;
+    border-radius: var(--radius-sm);
+    color: var(--text);
   }
   .room-tabs a:hover { background: var(--panel); }
   .room-tabs a.active { font-weight: 600; background: var(--soft); color: var(--accent); }
   .room-tabs .return { color: var(--accent); }
-  .multiplayer :global(.my-card .head) { flex-wrap: wrap; gap: 6px; padding: 12px 20px; }
-  .multiplayer :global(.my-card .title-wrap) { flex: 1 1 19em; padding: 0; }
-  .multiplayer :global(.my-card .titles) { gap: 4px; }
-  .multiplayer :global(.my-card .t) { font-size: 1.14em; }
-  .multiplayer :global(.my-card .s) { font-size: 1em; }
-  .multiplayer :global(.my-card .body.padded) { padding: 6px 20px 20px; }
+  .multiplayer :global(.my-card .head) { flex-wrap: wrap; gap: var(--space-xs); }
+  .multiplayer :global(.my-card .title-wrap) { flex: 1 1 16em; }
+  .multiplayer :global(.my-card .acts) { margin-inline: var(--panel-pad); margin-block: var(--space-sm); }
+  .multiplayer :global(.my-card .s) { font-size: var(--fs-label); }
   .multiplayer .btn, .multiplayer .input {
-    height: auto; min-height: 34px; padding: .4em .8em; font-size: 1em;
-    border-radius: 8px; white-space: normal;
+    height: auto;
+    min-height: max(34px, 2.15em);
+    padding: .38em .8em;
+    white-space: normal;
   }
-  .multiplayer .btn-secondary { border-color: var(--line); color: var(--accent); background: var(--soft); }
   .multiplayer .btn-secondary:hover:not(:disabled) { border-color: currentColor; }
   .multiplayer .input { border-color: var(--muted); }
   .multiplayer .input::placeholder { opacity: 1; }
-  .multiplayer .input.grow { flex: 1 1 12em; }
+  .multiplayer .input.grow { flex: 1 1 12em; min-width: 0; }
   .multiplayer .manual-row, .multiplayer .manual-actions, .multiplayer .world-row,
   .multiplayer .transfer-offline, .multiplayer .adapter-row { flex-wrap: wrap; }
   @media (max-width: 680px) {
-    .room-card { grid-template-columns: auto minmax(0, 1fr) auto; padding: 1.1em; gap: 14px; }
+    .room-card { grid-template-columns: auto minmax(0, 1fr) auto; padding: var(--panel-pad); gap: var(--space-md); }
     .room-card .room-info { grid-column: 2; }
     .room-card .forward { grid-column: 3; }
-    .room-hub, .room-cards { gap: 12px; }
     .room-cards { grid-template-columns: minmax(0, 1fr); }
     .room-tabs { align-self: stretch; }
-    .multiplayer.pcl-pane { padding: 14px; }
   }
   @media (max-width: 480px) {
-    .room-icon, .room-transfer .room-icon { width: 36px; height: 36px; }
-    .room-card { padding: 16px; gap: 10px; }
+    .room-icon { width: 36px; }
+    .room-card { padding: var(--space-md); gap: var(--space-sm); }
   }
   @media (prefers-reduced-motion: reduce) {
     .multiplayer .btn:active:not(:disabled) { transform: none; }
@@ -662,10 +722,10 @@
     color: var(--text-dim);
   }
   .chip.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
-  .p2p-main { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .p2p-main { display: flex; align-items: center; justify-content: space-between; gap: var(--panel-pad); flex-wrap: wrap; }
   .p2p-label { font-size: .95em; color: var(--text-dim); }
   .p2p-ip-wrap { min-width: 0; }
-  .p2p-ip { font-size: 1.7em; font-weight: 700; color: var(--primary); margin-top: 4px; letter-spacing: 0.3px; }
+  .p2p-ip { font-size: var(--fs-title); font-weight: 650; color: var(--accent); margin-top: var(--space-xs); user-select: text; }
   .p2p-badge {
     display: inline-block; margin-top: 6px; padding: 2px 8px;
     border-radius: 999px; font-size: .95em;
@@ -673,24 +733,24 @@
   }
   .p2p-badge.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); border-color: color-mix(in srgb, var(--ok) 32%, transparent); }
   .p2p-badge.lan { color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); border-color: color-mix(in srgb, var(--primary) 30%, transparent); }
-  .p2p-copy { display: flex; align-items: center; gap: 8px; }
+  .p2p-copy { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
   .p2p-meta {
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
-    margin-top: 14px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr)); gap: var(--space-sm);
+    margin-top: var(--section-gap);
   }
   .p2p-meta-item {
-    padding: 8px 10px; border-radius: 7px; background: var(--bg-deep);
+    padding: var(--space-sm) var(--space-md); border-radius: var(--radius-sm); background: var(--bg-deep);
     display: flex; flex-direction: column; gap: 3px; min-width: 0;
   }
   .p2p-meta-item .k { font-size: .95em; color: var(--text-dim); }
   .p2p-meta-item .v { font-size: .95em; overflow-wrap: anywhere; user-select: text; }
   .p2p-node-row {
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    margin-bottom: 10px; padding: 8px 10px; border-radius: 7px;
-    background: var(--bg-deep); font-size: .95em; color: var(--text-dim);
+    margin-bottom: var(--space-sm); min-height: calc(var(--row-height) - var(--space-md));
+    font-size: var(--fs-label); color: var(--muted);
   }
   .node-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim); }
-  .node-dot.on { background: var(--ok); box-shadow: 0 0 6px color-mix(in srgb, var(--ok) 60%, transparent); }
+  .node-dot.on { background: var(--ok); }
   .node-id { font-size: .95em; color: var(--text-dim); }
   .adapter-warn { margin-top: 10px; font-size: .95em; line-height: 1.6; color: var(--warn); }
   .adapter-picker {
@@ -699,7 +759,7 @@
   }
   .adapter-title { font-size: .95em; color: var(--text-dim); margin-bottom: 7px; }
   .adapter-row {
-    width: 100%; display: flex; align-items: center; gap: 10px;
+    width: 100%; min-height: var(--row-height); display: flex; align-items: center; gap: var(--space-md);
     padding: 8px 9px; border-radius: 6px; text-align: left;
     color: var(--text-dim); border: 1px solid transparent;
   }
@@ -714,13 +774,12 @@
     background: color-mix(in srgb, var(--warn) 8%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 22%, transparent);
     font-size: .95em; color: var(--warn);
   }
-  .transfer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+  .transfer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21em), 1fr)); gap: var(--section-gap); }
   .transfer-block {
     min-width: 0; display: flex; flex-direction: column; gap: 8px;
-    padding: 12px; border-radius: 8px; background: var(--bg-deep);
-    border: 1px solid var(--border);
+    padding: var(--panel-pad); border-radius: var(--radius-sm); background: var(--bg-deep);
   }
-  .transfer-title { font-size: .95em; font-weight: 600; }
+  .transfer-title { font-size: var(--fs-heading); font-weight: 600; }
   .transfer-sub { font-size: .95em; color: var(--text-dim); line-height: 1.55; }
   .transfer-error { font-size: .95em; color: var(--err); line-height: 1.5; }
   .share-code, .receive-code {
@@ -736,30 +795,28 @@
     border: 1px solid color-mix(in srgb, var(--ok) 20%, transparent);
   }
   .receive-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 5px; }
-  .world-list { display: flex; flex-direction: column; gap: 7px; max-height: 340px; overflow: auto; }
+  .world-list { display: flex; flex-direction: column; max-height: 340px; overflow: auto; }
+  .world-row + .world-row { border-top: 1px solid var(--divider); }
   .world-row {
     display: flex; align-items: center; gap: 10px;
-    padding: 9px 10px; border-radius: 7px; background: var(--bg-deep);
+    min-height: var(--row-height); padding: var(--space-sm) var(--space-xs);
   }
   .world-icon { font-size: 20px; width: 28px; text-align: center; }
   .world-main { flex: 1; min-width: 0; }
   .world-title { font-size: .95em; font-weight: 600; }
-  .world-address { font-size: .95em; color: var(--text-dim); font-family: Consolas, monospace; margin-top: 2px; }
+  .world-address { font-size: var(--fs-label); color: var(--muted); font-family: Consolas, monospace; margin-top: 2px; user-select: text; }
   .manual-row { display: flex; gap: 8px; }
   .manual-actions { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
   .tip-block {
-    margin-top: 14px; padding: 12px; border-radius: 8px;
-    background: var(--bg-deep); font-size: .95em; color: var(--text-dim); line-height: 1.7;
+    margin-top: var(--section-gap); padding-top: var(--space-md); border-top: 1px solid var(--divider);
+    font-size: var(--fs-label); color: var(--muted); line-height: var(--lh-body);
   }
   .tip-block b { color: var(--text); }
   .tip-block ol { margin: 7px 0 8px; padding-left: 18px; }
   .tip-warn { margin-top: 8px; color: var(--warn); }
   .mono { font-family: Consolas, monospace; color: var(--primary); }
-  .empty { display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; padding: 28px 0; }
+  .empty { display: flex; flex-direction: column; gap: var(--space-xs); align-items: center; text-align: center; padding: var(--space-sm) 0; }
   .empty-icon { font-size: 26px; opacity: 0.8; }
   .empty-sub { font-size: .95em; color: var(--text); }
   .empty-tip { font-size: .95em; color: var(--text-dim); line-height: 1.6; }
-  @media (max-width: 900px) {
-    .transfer-grid { grid-template-columns: 1fr; }
-  }
 </style>

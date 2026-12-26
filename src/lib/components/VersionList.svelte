@@ -104,7 +104,7 @@
 {/if}
 
 <style>
-  .vlist { display: flex; flex-direction: column; flex: none; gap: 15px; min-width: 0; }
+  .vlist { display: flex; flex-direction: column; flex: none; gap: var(--section-gap); min-width: 0; }
   .vgroup-items { padding: 0 10px 10px; }
   .dense .vgroup-items { padding: 0 12px 10px; }
   .vitem {
@@ -114,7 +114,7 @@
     border-radius: var(--radius-sm);
     font-variant-numeric: tabular-nums;
   }
-  .vitem.active { background: var(--pcl-active); }
+  .vitem.active { background: var(--pcl-active); box-shadow: inset 3px 0 var(--selected); }
   .chosen-mark { color: var(--selected); padding-inline: 5px; }
   .vitem:not(.active):is(:hover, :focus-within) { background: var(--pcl-hover); }
   .vmain {
@@ -122,7 +122,7 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    min-height: 51px;
+    min-height: var(--row-height);
     gap: 12px;
     padding: 3px var(--space-sm);
     --press-scale: 1;
@@ -151,6 +151,6 @@
       pointer-events: none;
     }
   }
-  .dense .vmain { min-height: 44px; }
-  .vempty { color: var(--text-dim); font-size: 13px; padding: 18px 2px; }
+  .dense .vmain { min-height: max(44px, calc(var(--row-height) - 8px)); }
+  .vempty { color: var(--text-dim); font-size: var(--fs-label); padding: var(--panel-pad) 2px; }
 </style>

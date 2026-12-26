@@ -5,7 +5,26 @@
   import { hint } from '$lib/stores/app';
   import { APP_ATTRIBUTION, APP_NAME, APP_VERSION } from '$lib/version';
 
+  import kitLicense from '../components/liquid-glass/LICENSE?raw';
+  import dependencyLicenses from './ui-licenses.txt?raw';
+
   const CHANGELOG = [
+    {
+      version: '0.7.0',
+      items: [
+        '首页将账号、当前版本和启动操作集中到左侧，右侧保留版本库和整合包工具。',
+        '个性化新增六套明暗主题和三档界面密度，可单独启用液态玻璃导航、工具栏和确认框。',
+        '调整下载筛选、联机和设置布局，改善大字号、键盘操作与高对比度显示。'
+      ]
+    },
+    {
+      version: '0.6.3',
+      items: [
+        '游戏下载支持自动测速选源、持续低速切换和自适应并发。可在「设置 → 启动」中指定下载源与并发上限。',
+        '右下角的下载任务合计内置下载器与 aria2 的速度。已知文件大小时按字节显示进度和预计剩余时间。',
+        '断点续传会检查返回的字节范围。取消下载时会停止本批次的 aria2 进程。'
+      ]
+    },
     {
       version: '0.6.0',
       items: [
@@ -40,7 +59,7 @@
       version: '0.4.0',
       items: [
         '启动器更名为 XML，换用像素头像图标，并在关于页标明改编来源。',
-        '启动器改用 GitHub Releases 发布更新。关闭 P2P 后仍可检查和下载新版。'
+        '启动器改用 GitHub Releases 发布更新。'
       ]
     },
     {
@@ -138,6 +157,13 @@
     <button class="btn btn-secondary btn-sm" onclick={() => openDir('game')}>打开游戏目录</button>
   </div>
 
+  <details>
+    <summary>界面组件开源许可</summary>
+    <pre>Liquid Glass UI · bilalgursen/liquid-glass
+{kitLicense}
+{dependencyLicenses}</pre>
+  </details>
+
   <div class="changelog">
     <div class="changelog-title">更新日志</div>
     {#each CHANGELOG as release (release.version)}
@@ -163,8 +189,11 @@
   .app-desc { font-size: var(--fs-caption); color: var(--muted); line-height: var(--lh-body); margin-top: 7px; max-width: 620px; }
   .about-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 13px; }
   .changelog { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--border); }
-  .changelog-title { font-size: 12.5px; font-weight: 600; margin-bottom: 9px; }
-  .release { padding: 10px 12px; border-radius: 7px; background: var(--bg-deep); margin-bottom: 8px; }
+  details { margin-top: var(--panel-pad); font-size: var(--fs-label); }
+  summary { cursor: pointer; padding-block: var(--space-sm); }
+  pre { font: inherit; white-space: pre-wrap; user-select: text; overflow-wrap: anywhere; }
+  .changelog-title { font-size: var(--fs-heading); font-weight: 600; margin-bottom: 9px; }
+  .release { padding-block: var(--space-sm); border-top: 1px solid var(--divider); }
   .release-version { font-variant-numeric: tabular-nums; font-size: var(--fs-label); font-weight: 600; color: var(--primary); margin-bottom: 6px; }
   .release ul { margin: 0; padding-left: 18px; }
   .release li { font-size: var(--fs-caption); line-height: var(--lh-body); color: var(--muted); }

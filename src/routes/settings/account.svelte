@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Confirm from '$lib/components/Confirm.svelte';
   import MyCard from '$lib/components/MyCard.svelte';
-  import Modal from '$lib/components/Modal.svelte';
   import MicrosoftLogin from '$lib/components/MicrosoftLogin.svelte';
   import AccountAvatar from '$lib/components/AccountAvatar.svelte';
   import { call, CMD } from '$lib/api';
@@ -54,9 +54,9 @@
   async function removeAccount() {
     const a = removing;
     if (!a) return;
+    removing = null;
     const r = await call(CMD.removeAccount, { id: a.id });
     if (r.code === 200) {
-      removing = null;
       await reload();
       hint('success', `已删除账号 ${a.name}`);
     } else {
@@ -116,15 +116,10 @@
   </MyCard>
 </div>
 
-<Modal open={removing !== null} title="删除账号" width={420} onClose={() => (removing = null)}>
-  <p class="danger-text">
-    确认删除账号 <b>{removing?.name}</b>？账号令牌会从本地移除，不影响游戏存档。
-  </p>
-  {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (removing = null)}>取消</button>
-    <button class="btn btn-danger" onclick={removeAccount}>确认删除</button>
-  {/snippet}
-</Modal>
+<Confirm open={removing !== null} title="删除账号？"
+  description="从启动器移除「{removing?.name}」及其本地登录凭据。游戏存档将保留。"
+  confirmLabel="移除账号"
+  onCancel={() => (removing = null)} onConfirm={removeAccount} />
 
 <style>
   .stack { display: flex; flex-direction: column; gap: 14px; }
@@ -147,5 +142,4 @@
   .tip { color: var(--text-dim); font-size: var(--fs-caption); margin: 9px 0 0; line-height: 1.55; }
   .chip { font-size: var(--fs-caption); padding: 1px 6px; border-radius: 999px; background: var(--pcl-hover); color: var(--text-dim); }
   .chip.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
-  .danger-text { color: var(--err); font-size: 13px; line-height: 1.7; margin: 0; }
 </style>

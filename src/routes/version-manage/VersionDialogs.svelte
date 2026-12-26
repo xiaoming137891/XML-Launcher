@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Confirm from '$lib/components/Confirm.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import VersionIconPicker from '$lib/components/VersionIconPicker.svelte';
   import { call, CMD } from '$lib/api';
@@ -63,12 +64,12 @@
   async function doDelete() {
     const t = deleteTarget;
     if (!t || busy) return;
+    deleteTarget = null;
     busy = true;
     try {
       const r = await call(CMD.deleteVersion, { version: t.name });
       if (r.code === 200) {
         hint('success', `已删除版本 ${t.name}`);
-        deleteTarget = null;
         await refreshVersions();
       } else hint('error', `删除失败：${r.msg}`);
     } finally {
@@ -94,19 +95,13 @@
   {/snippet}
 </Modal>
 
-<Modal open={deleteTarget !== null} title="删除版本" width={440} onClose={() => { if (!busy) deleteTarget = null; }}>
-  <p class="danger-text">
-    将永久删除版本 <b>{deleteTarget?.name}</b> 的整个目录，包括其中的 Mod、配置、存档与资源包。此操作不可恢复。
-  </p>
-  {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (deleteTarget = null)} disabled={busy}>取消</button>
-    <button class="btn btn-danger" onclick={doDelete} disabled={busy}>确认删除</button>
-  {/snippet}
-</Modal>
+<Confirm open={deleteTarget !== null} title="删除版本？"
+  description="将永久删除「{deleteTarget?.name}」的整个版本目录，包括 Mod、配置、存档与资源包。"
+  confirmLabel="删除版本" disabled={busy}
+  onCancel={() => (deleteTarget = null)} onConfirm={doDelete} />
 
 <style>
   .input { width: 100%; }
   label { display: flex; align-items: center; min-height: 34px; gap: 8px; margin-bottom: 8px; cursor: pointer; }
   p { font-size: var(--fs-body); margin: 0 0 10px; }
-  .danger-text { color: var(--err); overflow-wrap: anywhere; margin: 0; }
 </style>

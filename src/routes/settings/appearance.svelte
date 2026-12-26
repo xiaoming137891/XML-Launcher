@@ -1,14 +1,21 @@
 <script lang="ts">
   import { selection as slideSelection } from '$lib/selection';
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { slideSwitch } from '$lib/fluid-controls';
+  import { onDestroy, onMount } from 'svelte';
   import { arrowFocus } from '$lib/motion';
   import MyCard from '$lib/components/MyCard.svelte';
   import HomeSettings from './HomeSettings.svelte';
-  import Modal from '$lib/components/Modal.svelte';
+  import Confirm from '$lib/components/Confirm.svelte';
   import { hint } from '$lib/stores/app';
 
   type UiCategory = 'glass' | 'solid';
   type UiMode = 'system' | 'light' | 'dark';
+  type Density = 'compact' | 'standard' | 'comfortable';
+  const densities = [
+    { value: 'compact', label: '紧凑', row: 44, gap: 12 },
+    { value: 'standard', label: '标准', row: 52, gap: 16 },
+    { value: 'comfortable', label: '宽松', row: 60, gap: 20 }
+  ] as const;
   type FillMode = 'cover' | 'contain' | 'stretch' | 'tile';
 
   interface IconSlot {
@@ -59,7 +66,7 @@
     { value: 700, label: '加粗 700' }
   ];
 
-  let api: any = null;
+  let api = $state.raw<any>(null);
   // 整体替换配置对象，使用 raw 避免对大量图片字符串做深层代理
   let theme = $state.raw<any>(null);
   let ready = $state(false);
@@ -68,6 +75,11 @@
   let mode = $state<UiMode>('system');
   let presets = $state<{ glass: any[]; solid: any[] }>({ glass: [], solid: [] });
   let templates = $state<any[]>([]);
+  let previousTheme = $state.raw<any>(null);
+  let prefersSolid = $state(false);
+  let resolvedMode = $state<'light' | 'dark'>('light');
+  let unsubscribe: (() => void) | undefined;
+  let disposed = false;
   let templateName = $state('');
   let previewText = $state('');
   let loadError = $state('');
@@ -90,16 +102,10 @@
   let undoStack: ImageData[] = [];
   let undoCount = $state(0);
 
-  const resolvedMode = $derived.by(() => {
-    if (mode === 'light' || mode === 'dark') return mode;
-    try {
-      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    } catch {
-      return 'dark';
-    }
-  });
-
   const activePresets = $derived(activeCategory === 'glass' ? presets.glass : presets.solid);
+  const featuredPresets = $derived(presets.solid.filter(p => p.featured));
+  const classicPresets = $derived(activePresets.filter(p => !p.featured));
+  const currentName = $derived(theme?.enabled ? currentPreset()?.name || '自定义' : '默认配色');
 
   const solidBaseValue = $derived.by(() => {
     if (!theme) return '#ffffff';
@@ -154,33 +160,40 @@
     }
     try {
       await api.ready;
+      if (disposed) return;
       syncFromApi();
+      const solid = matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
+      const syncDisplay = () => { prefersSolid = solid.matches; };
+      syncDisplay();
+      solid.addEventListener('change', syncDisplay);
+      const stopTheme = api.subscribe((next: any) => {
+        resolvedMode = api.getResolvedMode();
+        theme = next;
+        activeCategory = next.category;
+        mode = next.mode;
+      });
+      unsubscribe = () => {
+        stopTheme();
+        solid.removeEventListener('change', syncDisplay);
+      };
     } catch {
       loadError = '读取外观配置失败，请重新打开个性化设置。';
       return;
     }
     ready = true;
-    await tick();
-    initCanvas();
-
-    // 旧配置升级：已经有背景图片但从未指定文字颜色时，按图片亮度自动修正一次
-    if (
-      theme.background.image &&
-      !theme.typography.textColor &&
-      !theme.typography.dimColor &&
-      !theme.navigation.textColor &&
-      !theme.navigation.dimColor
-    ) {
-      await computeAutoContrast();
-    }
   });
 
-  onDestroy(stopDrawing);
+  onDestroy(() => {
+    disposed = true;
+    unsubscribe?.();
+    stopDrawing();
+  });
 
   function syncFromApi() {
     theme = api.getConfig();
     activeCategory = theme.category;
     mode = theme.mode;
+    resolvedMode = api.getResolvedMode();
     presets = api.getPresets();
     templates = api.getTemplates();
     glassSupported = api.isGlassSupported();
@@ -221,21 +234,39 @@
     return `${Math.round(value * 100)}%`;
   }
 
-  function presetSwatch(p: any): string {
-    return resolvedMode === 'light' ? p.light.panel : p.dark.panel;
+  function rememberTheme() {
+    previousTheme = { ...api.getConfig(), templates: [] };
+  }
+
+  function undoTheme() {
+    if (!previousTheme) return;
+    commit({
+      ...previousTheme,
+      templates: theme.templates,
+      density: theme.density,
+      liquidGlass: theme.liquidGlass
+    });
+    previousTheme = null;
+    hint('info', '已恢复切换前的外观');
+  }
+
+  function setDensity(density: Density) {
+    if (theme.density !== density) theme = api.setPreferences({ density });
   }
 
   function selectCategory(category: UiCategory) {
-    if (category === activeCategory) return;
+    if (category === activeCategory && theme.enabled) return;
+    rememberTheme();
     theme = api.setCategory(category);
     templates = api.getTemplates();
     activeCategory = theme.category;
     mode = theme.mode;
   }
 
-  function selectPreset(id: string) {
-    theme = api.applyPreset(activeCategory, id);
-    templates = api.getTemplates();
+  function selectPreset(id: string, category: UiCategory = activeCategory) {
+    rememberTheme();
+    theme = api.applyPreset(category, id);
+    activeCategory = theme.category;
     mode = theme.mode;
   }
 
@@ -289,6 +320,7 @@
       });
       // 用户还没有手动指定文字颜色时，根据新背景自动选择深色/浅色文字
       const autoText =
+        theme.category === 'glass' &&
         !theme.typography.textColor &&
         !theme.typography.dimColor &&
         !theme.navigation.textColor &&
@@ -556,7 +588,10 @@
       hint('error', '请先填写模板名称');
       return;
     }
-    api.saveTemplate(name);
+    if (!api.saveTemplate(name)) {
+      hint('error', '个人模板已满，请先删除一个再保存。');
+      return;
+    }
     theme = api.getConfig();
     templates = api.getTemplates();
     templateName = '';
@@ -564,6 +599,7 @@
   }
 
   function useTemplate(id: string) {
+    rememberTheme();
     theme = api.applyTemplate(id);
     templates = api.getTemplates();
     activeCategory = theme.category;
@@ -594,94 +630,163 @@
   }
 
   function restoreOriginal() {
+    rememberTheme();
     theme = api.disable();
     activeCategory = theme.category;
     mode = theme.mode;
-    hint('info', '已切回默认蓝白界面');
+    hint('info', '已恢复默认配色，个人设置仍保留');
   }
 
   async function resetAll() {
     confirmReset = false;
     stopDrawing();
     theme = await api.reset();
+    previousTheme = null;
     templates = api.getTemplates();
     activeCategory = theme.category;
     mode = theme.mode;
     undoStack = [];
     undoCount = 0;
-    initCanvas();
+    if (ctx) initCanvas();
     hint('success', '已恢复默认设置');
   }
 </script>
 
 <svelte:window onblur={stopDrawing} onkeydowncapture={drawShortcut} />
 
+{#snippet paletteButton(p: any, category: UiCategory)}
+  {@const palette = p[resolvedMode]}
+  {@const selected = theme.enabled && activeCategory === category && theme.preset === p.id}
+  <button
+    type="button"
+    class="preset-card"
+    class:active={selected}
+    aria-pressed={selected}
+    onclick={() => { if (!selected) selectPreset(p.id, category); }}
+  >
+    <span
+      aria-hidden="true" class="swatch"
+      style:--sample-base={palette.base}
+      style:--sample-panel={palette.panel}
+      style:--sample-text={palette.text}
+      style:--sample-accent={palette.primary}
+    >
+      <span class="sample-menu"></span>
+      <span class="sample-list"></span>
+    </span>
+    <span class="preset-name">
+      {p.name}
+      {#if selected}<span class="check" aria-hidden="true">✓</span>{/if}
+    </span>
+  </button>
+{/snippet}
+
 {#if ready && theme}
   <div class="stack">
-    <MyCard title="实时预览" subtitle="所有修改会立即应用，无需先保存">
-      <form class="preview-actions" onsubmit={(e) => { e.preventDefault(); hint('info', previewText.trim() || '这是提示样式预览'); }}>
-        <span class="tag">标签</span>
-        <span class="chip">状态</span>
-        <button class="btn btn-secondary btn-sm" type="submit">预览提示</button>
-        <button class="btn btn-text btn-sm" type="button" onclick={() => (previewText = '')} disabled={!previewText}>清空输入</button>
-        <input class="input preview-input" bind:value={previewText} maxlength="120" aria-label="预览提示内容" placeholder="输入提示内容" />
-      </form>
+    <MyCard title="主题模板">
+      {#snippet actions()}
+        <button class="btn btn-text" disabled={!previousTheme} onclick={undoTheme}>撤销切换</button>
+        <button class="btn btn-secondary btn-sm" disabled={!theme.enabled} onclick={restoreOriginal}>恢复默认配色</button>
+      {/snippet}
+      <div class="preset-grid" role="group" aria-label="内置主题" use:arrowFocus={'horizontal'}>
+        {#each featuredPresets as p (p.id)}
+          {@render paletteButton(p, 'solid')}
+        {/each}
+      </div>
       <p class="tip" role="status">
-        当前外观：
-        {theme.enabled ? `${activeCategory === 'glass' ? '磨砂玻璃' : '纯色面板'} · ${resolvedMode === 'light' ? '浅色' : '深色'}` : '默认蓝白界面'}
+        当前为{currentName} · {resolvedMode === 'light' ? '浅色' : '深色'}。切换配色会保留背景图、图标和字体。
       </p>
-      {#if activeCategory === 'glass' && !glassSupported && theme.enabled}
-        <p class="warn-text" role="status">
-          当前 WebView2 不支持 backdrop-filter，玻璃效果已自动降级为对应的纯色面板。
-        </p>
+    </MyCard>
+
+    <MyCard>
+      <div class="choice-grid">
+        <div class="choice">
+          <span id="appearance-mode">明暗模式</span>
+          <div class="seg" role="group" aria-labelledby="appearance-mode" use:slideSelection use:arrowFocus={'horizontal'}>
+            <button class:active={mode === 'system'} aria-pressed={mode === 'system'} onclick={() => selectMode('system')}>跟随系统</button>
+            <button class:active={mode === 'light'} aria-pressed={mode === 'light'} onclick={() => selectMode('light')}>浅色</button>
+            <button class:active={mode === 'dark'} aria-pressed={mode === 'dark'} onclick={() => selectMode('dark')}>深色</button>
+          </div>
+        </div>
+        <div class="choice">
+          <span id="appearance-density">界面密度</span>
+          <div class="seg" role="group" aria-labelledby="appearance-density" use:slideSelection use:arrowFocus={'horizontal'}>
+            {#each densities as d (d.value)}
+              <button class:active={theme.density === d.value} aria-pressed={theme.density === d.value}
+                title={`列表行高 ${d.row} px，面板内边距 ${d.gap} px`}
+                onclick={() => setDensity(d.value)}>{d.label}</button>
+            {/each}
+          </div>
+        </div>
+      </div>
+      <label class="glass-choice">
+        <span>
+          <span id="liquid-label">液态玻璃</span>
+          <span class="tip" id="liquid-help" role="status">
+            {#if theme.liquidGlass && prefersSolid}
+              已保留开启偏好。为配合系统的透明度和对比度设置，暂时显示实色控件。
+            {:else if theme.liquidGlass && theme.enabled && theme.typography.fontSize > 16}
+              已保留开启偏好。为保证大字清晰，字号大于 16 px 时暂停玻璃效果。
+            {:else}
+              为导航和常用操作添加折射效果。关闭可减少显卡占用。
+            {/if}
+          </span>
+        </span>
+        <input type="checkbox" role="switch" use:slideSwitch checked={theme.liquidGlass}
+          aria-labelledby="liquid-label" aria-describedby="liquid-help"
+          onchange={e => theme = api.setPreferences({ liquidGlass: e.currentTarget.checked })} />
+      </label>
+    </MyCard>
+
+    <MyCard title="我的模板" subtitle={`${templates.length} / ${api.maxTemplates} · 保存配色、背景、图标和字体`} collapsible collapsed>
+      <form class="row" onsubmit={(e) => { e.preventDefault(); saveTemplate(); }}>
+        <input class="input grow" aria-label="模板名称" bind:value={templateName} placeholder="模板名称" />
+        <button class="btn btn-secondary" type="submit" disabled={templates.length >= api.maxTemplates}>保存为模板</button>
+      </form>
+
+      {#if templates.length === 0}
+        <p class="tip">输入名称即可保存当前外观。</p>
+      {:else}
+        {#if templates.length >= api.maxTemplates}<p class="tip">个人模板已满。删除一个后即可继续保存。</p>{/if}
+        <div class="template-list">
+          {#each templates as t (t.id)}
+            <div class="template-row">
+              <div class="template-info">
+                <span class="template-name">{t.name}</span>
+                <span class="template-time">{t.createdAt}</span>
+              </div>
+              <button class="btn btn-secondary btn-sm" aria-label={`应用模板 ${t.name}`} onclick={() => useTemplate(t.id)}>应用</button>
+              <button class="btn btn-text" aria-label={`删除模板 ${t.name}`} onclick={() => (templateToDelete = t)}>删除</button>
+            </div>
+          {/each}
+        </div>
       {/if}
     </MyCard>
 
     <HomeSettings />
-    <MyCard title="外观系列" subtitle="磨砂玻璃与纯色面板是两套相互独立的方案">
-      <div class="seg category-seg" use:slideSelection use:arrowFocus={'horizontal'}>
+
+    <MyCard title="经典配色" subtitle="磨砂与纯色系列" collapsible collapsed>
+      <div class="seg category-seg" role="group" aria-label="经典配色系列" use:slideSelection use:arrowFocus={'horizontal'}>
         <button class:active={activeCategory === 'glass'} aria-pressed={activeCategory === 'glass'} onclick={() => selectCategory('glass')}>
-          磨砂玻璃系列
+          磨砂
         </button>
         <button class:active={activeCategory === 'solid'} aria-pressed={activeCategory === 'solid'} onclick={() => selectCategory('solid')}>
-          纯色面板系列
+          纯色
         </button>
       </div>
-
-      <div class="preset-grid" use:arrowFocus={'horizontal'}>
-        {#each activePresets as p (p.id)}
-          <button
-            type="button"
-            class="preset-card"
-            class:active={theme.preset === p.id} aria-pressed={theme.preset === p.id}
-            onclick={() => selectPreset(p.id)}
-          >
-            <span
-              class="swatch"
-              style={`background: linear-gradient(135deg, ${p.light.panel} 0%, ${p.light.panel} 49%, ${p.dark.panel} 51%, ${p.dark.panel} 100%)`}
-            ></span>
-            <span class="preset-name">{p.name}</span>
-            <span class="preset-colors mono">{presetSwatch(p)}</span>
-          </button>
+      <div class="preset-grid classic" role="group" aria-label="经典配色" use:arrowFocus={'horizontal'}>
+        {#each classicPresets as p (p.id)}
+          {@render paletteButton(p, activeCategory)}
         {/each}
       </div>
-
-      <div class="field">
-        <div class="field-head">
-          <span>明暗模式</span>
-          <span class="value">{resolvedMode === 'light' ? '当前浅色' : '当前深色'}</span>
-        </div>
-        <div class="seg" use:slideSelection use:arrowFocus={'horizontal'}>
-          <button class:active={mode === 'system'} aria-pressed={mode === 'system'} onclick={() => selectMode('system')}>跟随系统</button>
-          <button class:active={mode === 'light'} aria-pressed={mode === 'light'} onclick={() => selectMode('light')}>浅色</button>
-          <button class:active={mode === 'dark'} aria-pressed={mode === 'dark'} onclick={() => selectMode('dark')}>深色</button>
-        </div>
-      </div>
+      {#if activeCategory === 'glass' && !glassSupported && theme.enabled}
+        <p class="warn-text" role="status">当前设备不支持磨砂效果，提示和下载面板将使用纯色背景。</p>
+      {/if}
     </MyCard>
 
-    <MyCard
-      title={activeCategory === 'glass' ? '玻璃效果调节' : '面板颜色调节'}
-      subtitle={activeCategory === 'glass' ? '模糊、透明度、叠加色调与边框' : '底色、透明度与边框，不使用模糊'}
+    <MyCard collapsible collapsed
+      title={activeCategory === 'glass' ? '磨砂与边框' : '面板颜色'}
+      subtitle={activeCategory === 'glass' ? '调整浮动提示、下载面板和背景色调' : '调整底色、不透明度和边框'}
     >
       {#if activeCategory === 'glass'}
         <div class="field">
@@ -807,7 +912,7 @@
       {/if}
     </MyCard>
 
-    <MyCard title="文字样式" subtitle="颜色、字体、字号和字重会立即应用">
+    <MyCard title="文字样式" subtitle={`${theme.typography.fontSize} px · 字体、字重和颜色`} collapsible collapsed>
       <div class="row wrap">
         <button class="btn btn-secondary btn-sm" onclick={autoContrast}>自动匹配背景</button>
         <button class="btn btn-text" onclick={() => setTextTone('dark')}>深色文字</button>
@@ -888,12 +993,12 @@
         />
       </div>
       <p class="tip">
-        自动匹配会根据背景颜色或已导入图片的平均亮度选择深色/浅色文字；
+        自动匹配会根据背景颜色或已导入图片的平均亮度选择深色或浅色文字。
         字号会同步影响正文、导航、设置选项卡和按钮。
       </p>
     </MyCard>
 
-    <MyCard title="全局背景" subtitle="仅在你主动选择图片时读取本地文件">
+    <MyCard title="全局背景" subtitle="背景色、图片和填充方式" collapsible collapsed>
       <input
         bind:this={bgInput}
         class="hidden-input"
@@ -939,12 +1044,12 @@
         </div>
       </div>
       <p class="tip">
-        不选择图片时使用上面的纯色背景；选择图片后，颜色会作为图片加载前的底色。
+        图片加载完成前使用背景色。
         建议使用 1920×1080 以上的图片，过大的图片会自动压缩后保存。
       </p>
     </MyCard>
 
-    <MyCard title="导航与小 UI" subtitle="导航栏、设置选项卡、首页卡片和强调色">
+    <MyCard title="导航与强调色" subtitle="导航文字、选中标记和主色" collapsible collapsed>
       <div class="grid-2">
         <div class="field">
           <div class="field-head"><span>导航文字颜色</span><span class="value mono">{navTextValue}</span></div>
@@ -1020,7 +1125,7 @@
       </p>
     </MyCard>
 
-    <MyCard title="自定义图标" subtitle="可单独设置，也可随时恢复默认">
+    <MyCard title="自定义图标" subtitle="替换标题栏、操作按钮和导航图标" collapsible collapsed>
       <input
         bind:this={iconInput}
         class="hidden-input"
@@ -1053,7 +1158,8 @@
       </div>
     </MyCard>
 
-    <MyCard title="简易画板" subtitle="绘制头像或装饰图标，画作会作为图片保存">
+    <details class="drawing" ontoggle={e => { if (e.currentTarget.open && !ctx) initCanvas(); }}>
+      <summary>绘制图标</summary>
       <div class="draw-layout">
         <div class="canvas-wrap">
           <canvas
@@ -1108,52 +1214,27 @@
           <p class="tip">画板仅在本地运行。绘制时按 Esc 取消本笔，按 Ctrl+Z 撤销。</p>
         </div>
       </div>
-    </MyCard>
+    </details>
 
-    <MyCard title="外观模板" subtitle="保存整套配色、背景和图标，方便随时切换">
-      <form class="row" onsubmit={(e) => { e.preventDefault(); saveTemplate(); }}>
-        <input class="input grow" aria-label="模板名称" bind:value={templateName} placeholder="模板名称，例如：我的冰蓝主题" />
-        <button class="btn btn-secondary" type="submit">保存为模板</button>
+    <MyCard title="提示预览" collapsible collapsed>
+      <form class="preview-actions" onsubmit={(e) => { e.preventDefault(); hint('info', previewText.trim() || '这是提示样式预览'); }}>
+        <input class="input preview-input" bind:value={previewText} maxlength="120" aria-label="预览提示内容" placeholder="输入提示内容" />
+        <button class="btn btn-secondary btn-sm" type="submit">预览提示</button>
+        <button class="btn btn-text btn-sm" type="button" onclick={() => (previewText = '')} disabled={!previewText}>清空输入</button>
       </form>
-
-      {#if templates.length === 0}
-        <p class="tip">还没有保存的模板。最多可以保存 12 个。</p>
-      {:else}
-        <div class="template-list">
-          {#each templates as t (t.id)}
-            <div class="template-row">
-              <div class="template-info">
-                <span class="template-name">{t.name}</span>
-                <span class="template-time">{t.createdAt}</span>
-              </div>
-              <button class="btn btn-secondary btn-sm" aria-label={`应用模板 ${t.name}`} onclick={() => useTemplate(t.id)}>应用</button>
-              <button class="btn btn-text" aria-label={`删除模板 ${t.name}`} onclick={() => (templateToDelete = t)}>删除</button>
-            </div>
-          {/each}
-        </div>
-      {/if}
     </MyCard>
 
     <div class="actions">
       <button class="btn btn-primary" onclick={saveNow} disabled={saving}>{saving ? '保存中…' : '保存外观设置'}</button>
-      <button class="btn btn-secondary" onclick={restoreOriginal}>恢复原版 UI</button>
       <button class="btn btn-text" onclick={() => (confirmReset = true)}>重置外观</button>
     </div>
   </div>
-  <Modal open={confirmReset} title="恢复默认外观？" onClose={() => (confirmReset = false)}>
-    自定义背景、图标、模板和画板内容都会被清除，此操作无法撤销。
-    {#snippet footer()}
-      <button class="btn btn-secondary" onclick={() => (confirmReset = false)}>取消</button>
-      <button class="btn btn-danger" onclick={resetAll}>恢复默认</button>
-    {/snippet}
-  </Modal>
-  <Modal open={templateToDelete !== null} title="删除外观模板？" onClose={() => (templateToDelete = null)}>
-    将永久删除模板「{templateToDelete?.name}」。当前外观保持不变。
-    {#snippet footer()}
-      <button class="btn btn-secondary" onclick={() => (templateToDelete = null)}>取消</button>
-      <button class="btn btn-danger" onclick={removeTemplate}>删除模板</button>
-    {/snippet}
-  </Modal>
+  <Confirm open={confirmReset} title="恢复默认外观？"
+    description="自定义背景、图标、个人模板和画板内容将被清除。界面密度恢复标准，液态玻璃关闭。此操作无法撤销。"
+    confirmLabel="恢复默认" onCancel={() => confirmReset = false} onConfirm={resetAll} />
+  <Confirm open={templateToDelete !== null} title="删除外观模板？"
+    description={`将永久删除模板「${templateToDelete?.name || ''}」。当前外观保持不变。`}
+    confirmLabel="删除模板" onCancel={() => templateToDelete = null} onConfirm={removeTemplate} />
 {:else if loadError}
   <div class="loading" role="alert">{loadError}</div>
 {:else}
@@ -1161,11 +1242,11 @@
 {/if}
 
 <style>
-  .stack { display: flex; flex-direction: column; gap: 14px; }
-  .loading { padding: 30px 0; text-align: center; color: var(--text-dim); font-size: 13px; }
+  .stack { display: flex; flex-direction: column; gap: var(--section-gap); container-type: inline-size; }
+  .loading { padding: 30px 0; text-align: center; color: var(--text-dim); font-size: var(--fs-label); }
 
   .preview-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .preview-input { width: 160px; height: 32px; }
+  .preview-input { min-width: 0; flex: 1 1 14em; }
   .tip { color: var(--text-dim); font-size: var(--fs-caption); margin: 9px 0 0; line-height: 1.6; }
   .warn-text {
     margin: 9px 0 0;
@@ -1185,7 +1266,24 @@
   }
   .value { color: var(--primary); font-weight: 600; }
   .range { width: 100%; margin-inline: 0; accent-color: var(--primary); }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19em), 1fr)); gap: var(--space-lg); }
+  .grid-2 .field { margin-top: 0; min-width: 0; }
+  .grid-2 + .grid-2, .row + .grid-2, .field + .grid-2 { margin-top: var(--space-lg); }
+  .choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17em), 1fr)); gap: var(--space-lg); }
+  .choice { display: grid; gap: var(--space-sm); min-width: 0; }
+  .choice > span, #liquid-label { font-size: var(--fs-body); font-weight: 600; }
+  .choice .seg button { flex: 1 0 auto; }
+  .glass-choice {
+    display: flex;
+    gap: var(--space-lg);
+    align-items: center;
+    justify-content: space-between;
+    padding-top: var(--space-md);
+    margin-top: var(--space-md);
+    border-top: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .glass-choice .tip { display: block; margin: var(--space-xs) 0 0; }
 
   .seg {
     display: inline-flex;
@@ -1203,42 +1301,81 @@
     color: var(--text-dim);
   }
   .seg button:hover { color: var(--text); }
-  .seg button.active {
-    background: var(--action);
-    color: var(--on-action);
-    --focus: currentColor;
-  }
+  .seg button.active { font-weight: 650; color: var(--selected); }
   .category-seg { margin-bottom: 12px; }
   .fill-seg { width: 100%; justify-content: space-between; }
   .fill-seg button { flex: 1; }
 
   .preset-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-    gap: 9px;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: var(--space-sm);
+  }
+  .classic { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8em), 1fr)); }
+  @container (max-width: 45em) {
+    .preset-grid:not(.classic) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @container (max-width: 25em) {
+    .preset-grid:not(.classic) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .preset-card {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 9px;
-    border-radius: 9px;
+    display: grid;
+    align-content: start;
+    gap: var(--space-sm);
+    padding: 5px;
+    border-radius: var(--radius-sm);
     text-align: left;
-    background: var(--bg-deep);
+    color: var(--text);
+    background: var(--content-solid);
     border: 1px solid var(--border);
   }
-  .preset-card:hover { border-color: var(--primary-dim); }
-  .preset-card.active { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+  .preset-card:hover { background: var(--pcl-hover); border-color: var(--selected); }
+  .preset-card.active { border-color: var(--selected); box-shadow: 0 0 0 1px var(--selected); }
   .swatch {
-    height: 42px;
-    border-radius: 6px;
-    border: 1px solid var(--edge-light);
+    display: grid;
+    grid-template-columns: 24% 1fr;
+    gap: 5px;
+    height: 46px;
+    padding: 7px;
+    border-radius: calc(var(--radius-sm) - 4px);
+    background: var(--sample-base);
   }
-  .preset-name { font-size: var(--fs-label); font-weight: 600; color: var(--text); }
-  .preset-colors { font-size: 10px; color: var(--text-dim); }
+  .sample-menu, .sample-list {
+    display: grid;
+    gap: 4px;
+    align-content: center;
+    padding-inline: 12%;
+    border-radius: 4px;
+    background: var(--sample-panel);
+  }
+  .sample-menu::before, .sample-menu::after, .sample-list::before, .sample-list::after {
+    content: '';
+    height: 4px;
+    border-radius: 1px;
+    background: var(--sample-accent);
+  }
+  .sample-menu::after, .sample-list::after { opacity: .36; }
+  .sample-list::before { background: var(--sample-text); width: 68%; }
+  .preset-name {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-xs);
+    font-size: var(--fs-label);
+    line-height: var(--lh-heading);
+    font-weight: 600;
+    text-align: center;
+  }
+  .check { color: var(--selected); font-weight: 700; }
+  @media (prefers-contrast: more), (forced-colors: active) {
+    .preset-card.active { outline: 2px solid currentColor; outline-offset: -3px; }
+    .sample-menu::after, .sample-list::after { opacity: 1; }
+  }
+
   .mono { font-family: Consolas, monospace; }
 
   .color-input {
+    min-width: 0;
     width: 100%;
     height: 34px;
     padding: 3px;
@@ -1275,7 +1412,7 @@
 
   .icon-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17em), 1fr));
     gap: 9px;
   }
   .icon-slot {
@@ -1288,9 +1425,9 @@
     border: 1px solid var(--border);
   }
   .slot-preview {
-    width: 40px;
-    height: 40px;
-    flex: 0 0 40px;
+    width: max(40px, 2em);
+    aspect-ratio: 1;
+    flex: none;
     border-radius: 8px;
     overflow: hidden;
     background: var(--card);
@@ -1300,13 +1437,22 @@
     justify-content: center;
   }
   .slot-preview img { width: 100%; height: 100%; object-fit: contain; }
-  .slot-empty { font-size: 10px; color: var(--text-dim); }
+  .slot-empty { font-size: var(--fs-caption); color: var(--text-dim); }
   .slot-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .slot-label { font-size: var(--fs-caption); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .slot-label { font-size: var(--fs-label); color: var(--text); }
   .slot-group { font-size: var(--fs-caption); color: var(--text-dim); }
   .slot-actions { display: flex; flex-direction: column; gap: 3px; align-items: flex-end; }
 
-  .draw-layout { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+  .drawing { background: var(--content-solid); border-radius: var(--radius); box-shadow: var(--shadow-1); }
+  .drawing summary {
+    font-size: var(--fs-heading);
+    font-weight: 600;
+    padding: var(--space-md) var(--panel-pad);
+    cursor: pointer;
+    border-radius: inherit;
+  }
+  .drawing summary:hover { color: var(--primary-dim); }
+  .draw-layout { padding: 0 var(--panel-pad) var(--panel-pad); display: flex; gap: var(--section-gap); align-items: flex-start; flex-wrap: wrap; }
   .canvas-wrap {
     width: 256px;
     height: 256px;

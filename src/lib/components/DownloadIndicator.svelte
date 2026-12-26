@@ -13,7 +13,6 @@
     name: string;
     percent: number;
     status: 'active' | 'done' | 'error';
-    updated: string;
   }
 
   const LABELS: Record<string, string> = {
@@ -35,9 +34,19 @@
   };
 
   interface Transfer {
-    id: string; stage: string; total: number; speed: number; external: boolean;
-    status: 'active' | 'paused' | 'cancelled' | 'finished';
+    id: string;
+    stage: string;
+    done: number;
+    total: number;
+    completedBytes: number;
+    totalBytes: number;
+    speed: number;
+    sources: string[];
+    concurrency: number;
+    external: boolean;
+    status: 'active' | 'paused' | 'cancelled';
   }
+  type TransferEvent = Transfer | { id: string; status: 'finished' };
   let transfers = $state<Transfer[]>([]);
   let error = $state(false);
   let items = $state<DownloadItem[]>([]);
@@ -65,9 +74,35 @@
 
   const current = $derived(items[items.length - 1] ?? null);
   const failed = $derived(!active && (error || current?.status === 'error'));
-  const activePercent = $derived(
-    current && current.total > 0 ? Math.round(clampPercent(current.percent)) : active || failed ? 0 : 100
-  );
+  const history = $derived(items.filter(item => !transfers.some(t => t.stage === item.stage)).reverse());
+  // A batch with an unknown size cannot be added to a byte-weighted total.
+  const bySize = $derived(transfers.length > 0 && transfers.every(t => t.totalBytes > 0));
+  const activePercent = $derived.by(() => {
+    if (!transfers.length) return current?.percent ?? 0;
+    const completed = transfers.reduce((n, t) => n + (bySize ? t.completedBytes : t.done), 0);
+    const total = transfers.reduce((n, t) => n + (bySize ? t.totalBytes : t.total), 0);
+    return percentOf(completed, total);
+  });
+  const progressLabel = $derived(!transfers.length && !current ? '准备中…' : `${bySize ? '按大小' : '按文件数'} · ${activePercent}%`);
+
+  function percentOf(done: number, total: number) {
+    return total > 0 ? Math.floor(clampPercent(100 * done / total)) : 0;
+  }
+
+  function remainingTime(task: Transfer) {
+    const remaining = task.totalBytes - task.completedBytes;
+    if (task.status !== 'active' || !(task.speed > 0) || !(remaining > 0)) return '';
+    const seconds = Math.ceil(remaining / task.speed);
+    if (seconds < 60) return `约剩 ${seconds} 秒`;
+    if (seconds < 3600) return `约剩 ${Math.ceil(seconds / 60)} 分钟`;
+    return `约剩 ${(seconds / 3600).toFixed(1)} 小时`;
+  }
+
+  function latestFile(task: Transfer) {
+    // The legacy file-completion event carries a stage, not a batch id.
+    if (!task.done || transfers.some(t => t.id !== task.id && t.stage === task.stage)) return '';
+    return items.find(i => i.stage === task.stage && i.total === task.total)?.name;
+  }
 
   function clampPercent(percent: number) {
     return Number.isFinite(percent) ? Math.max(0, Math.min(percent, 100)) : 0;
@@ -109,16 +144,22 @@
   onMount(async () => {
     window.addEventListener('pcc-download-error', onApiError);
     window.addEventListener('pcc-download-finished', finish);
-    unlisten.push(await onEvent<Transfer>('transfer-status',(t) => {
+    unlisten.push(await onEvent<TransferEvent>('transfer-status', (t) => {
       if (t.status === 'finished') {
         transfers = transfers.filter(job => job.id !== t.id);
         return;
       }
       if (hideTimer) clearTimeout(hideTimer);
-      if (!active) items = [];
+      if (!active) {
+        items = [];
+        message = '';
+      }
       active = visible = true;
       error = false;
-      transfers = [...transfers.filter(job => job.id !== t.id),t];
+      // Retain order so a speed update cannot move the pause button under the pointer.
+      const index = transfers.findIndex(job => job.id === t.id);
+      if (index < 0) transfers.push(t);
+      else transfers[index] = t;
     }));
     unlisten.push(
       await onEvent<ProgressPayload>('download-progress', (p) => {
@@ -129,7 +170,7 @@
         visible = true;
         active = true;
         const label = LABELS[p.stage] ?? p.stage;
-        const percent = p.total > 0 ? (p.done / p.total) * 100 : 0;
+        const percent = percentOf(p.done, p.total);
         const idx = items.findIndex((x) => x.stage === p.stage);
         const next: DownloadItem = {
           stage: p.stage,
@@ -138,8 +179,7 @@
           total: p.total,
           name: p.name,
           percent,
-          status: 'active',
-          updated: new Date().toLocaleTimeString()
+          status: 'active'
         };
         if (idx >= 0) {
           items = [...items.filter((_,i) => i !== idx), next];
@@ -209,7 +249,12 @@
         <div class="panel-head">
           <div>
             <div class="panel-title">下载任务</div>
-            <div class="panel-sub">{active ? `进行中 · ${activePercent}%` : failed ? '下载失败' : '最近完成的下载'}</div>
+            <div class="panel-sub">
+              {#if !active}{failed ? '下载失败' : '最近完成的下载'}
+              {:else}
+                {#if transfers.length > 1}{transfers.length} 批 · {/if}{progressLabel}
+              {/if}
+            </div>
           </div>
           <button class="btn-icon" type="button" bind:this={collapse} onclick={closePanel} aria-label="收起">
             <NavIcon name="close" size={13} />
@@ -218,43 +263,71 @@
 
         {#if message}<div class="state-msg" role={failed ? 'alert' : 'status'}>{message}</div>{/if}
 
-        {#each transfers as task (task.id)}
-          <div class="transfer">
-            <div class="task-head">
-              <b>{LABELS[task.stage] ?? task.stage} · {task.total} 个文件</b>
-              <span class="task-count">{task.status === 'paused' ? '已暂停' : task.status === 'cancelled' ? '正在取消…' : task.speed ? fmtSize(task.speed) + '/s' : '传输中…'}</span>
+        <div class="item-list">
+          {#each transfers as task (task.id)}
+            {@const label = LABELS[task.stage] ?? task.stage}
+            {@const known = task.totalBytes > 0}
+            {@const count = `${task.done} / ${task.total} 个文件`}
+            {@const ratio = known ? `${fmtSize(task.completedBytes)} / ${fmtSize(task.totalBytes)}` : count}
+            {@const percent = known ? percentOf(task.completedBytes, task.totalBytes) : percentOf(task.done, task.total)}
+            {@const eta = remainingTime(task)}
+            {@const name = latestFile(task)}
+            <div class="transfer" role="group" aria-label={label}>
+              <div class="task-head">
+                <b>{label}</b>
+                <span class="speed" title={task.status === 'active' && task.speed > 0 ? '最近 3 秒的平均下载速度' : undefined}>
+                  {#if task.status === 'cancelled'}正在取消…
+                  {:else if task.status === 'paused'}已暂停
+                  {:else if known && task.completedBytes >= task.totalBytes}正在处理…
+                  {:else if task.speed > 0}{fmtSize(task.speed)}/s
+                  {:else}等待数据…{/if}
+                </span>
+              </div>
+              <div class="task-head transfer-info">
+                <span>{ratio}</span>
+                <span>{percent}%</span>
+              </div>
+              <div class="track" role="progressbar" aria-label={label}
+                aria-valuenow={percent} aria-valuetext={`${percent}%，${ratio}`}>
+                <span class="bar" style:transform={`scaleX(${percent / 100})`}></span>
+              </div>
+              <div class="transfer-info">
+                {#if known}{count} · {:else if task.completedBytes > 0}已处理 {fmtSize(task.completedBytes)} · {/if}
+                并发上限 {task.concurrency}{eta ? ` · ${eta}` : ''}
+              </div>
+              {#if name}<div class="transfer-info truncate" title={name}>最近完成 · {name}</div>{/if}
+              {#if task.sources.length}
+                <div class="transfer-info sources">{task.external && task.sources.length > 1 ? '可用下载源' : '下载源'} · {task.sources.join('、')}</div>
+              {/if}
+              {#if task.external}
+                <div class="transfer-info">暂停后，aria2 会完成正在下载的文件。取消会停止本批下载。</div>
+              {/if}
+              {#if task.status !== 'cancelled'}
+                <div class="controls">
+                  <button class="btn btn-secondary btn-sm" type="button" onclick={() => control(task.id, task.status === 'paused' ? 'resume' : 'pause')}>{task.status === 'paused' ? '继续' : '暂停'}</button>
+                  <button class="btn btn-text" type="button" onclick={() => control(task.id, 'cancel')}>取消本批下载</button>
+                </div>
+              {/if}
             </div>
-            {#if task.external}<div class="transfer-info">aria2 正在写入的文件将先完成。速度仅统计内置下载器。</div>{/if}
-            {#if task.status !== 'cancelled'}
-              <div class="controls">
-                <button class="btn btn-secondary btn-sm" onclick={() => control(task.id,task.status === 'paused' ? 'resume' : 'pause')}>{task.status === 'paused' ? '继续' : '暂停'}</button>
-                <button class="btn btn-text" onclick={() => control(task.id,'cancel')}>取消本批下载</button>
+          {/each}
+          {#if !history.length && !transfers.length && !message}<div class="empty">暂无下载任务</div>{/if}
+          {#each history as it (it.stage)}
+            <div class="task" class:done={it.status === 'done'} class:error={it.status === 'error'}>
+              <div class="task-head">
+                <span class="task-label">
+                  <NavIcon name={it.status === 'done' ? 'check' : it.status === 'error' ? 'stop' : 'download'} size={14} />
+                  {it.label}
+                </span>
+                <span class="task-count">{formatCount(it)}</span>
               </div>
-            {/if}
-          </div>
-        {/each}
-        {#if items.length === 0}
-          {#if !transfers.length && !message}<div class="empty">暂无下载任务</div>{/if}
-        {:else}
-          <div class="item-list">
-            {#each [...items].reverse() as it (it.stage)}
-              <div class="task" class:done={it.status === 'done'} class:error={it.status === 'error'}>
-                <div class="task-head">
-                  <span class="task-label">
-                    <NavIcon name={it.status === 'done' ? 'check' : it.status === 'error' ? 'stop' : 'download'} size={14} />
-                    {it.label}
-                  </span>
-                  <span class="task-count">{formatCount(it)}</span>
-                </div>
-                <div class="task-name truncate" title={it.name}>{it.name || '等待文件…'}</div>
-                <div class="track" role="progressbar" aria-label={it.label}
-                  aria-valuenow={it.total > 0 ? Math.round(clampPercent(it.percent)) : undefined}>
-                  <span class="bar" style:transform={`scaleX(${clampPercent(it.percent) / 100})`}></span>
-                </div>
+              <div class="task-name truncate" title={it.name}>{it.name || '等待文件…'}</div>
+              <div class="track" role="progressbar" aria-label={it.label}
+                aria-valuenow={it.total > 0 ? it.percent : undefined}>
+                <span class="bar" style:transform={`scaleX(${it.percent / 100})`}></span>
               </div>
-            {/each}
-          </div>
-        {/if}
+            </div>
+          {/each}
+        </div>
         {#if !active}
           <button class="btn btn-text clear" type="button" onclick={clearAll}>清空记录</button>
         {/if}
@@ -266,8 +339,8 @@
       type="button"
       bind:this={trigger}
       onclick={togglePanel}
-      title={active ? `下载任务 · ${activePercent}%` : '下载任务'}
-      aria-label={open ? '收起下载进度' : '打开下载进度'}
+      title={active ? `下载任务 · ${progressLabel}` : '下载任务'}
+      aria-label={(open ? '收起下载进度' : '打开下载进度') + (active ? `，${progressLabel}` : '')}
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}
     >
@@ -278,15 +351,21 @@
       {/if}
       <NavIcon name="downloads" size={active ? 15 : 18} />
       {#if active}<span class="dock-pct">{activePercent}%</span>{/if}
-      {#if items.length > 1}<span class="dock-badge">{items.length}</span>{/if}
+      {#if transfers.length > 1 || (!active && items.length > 1)}
+        <span class="dock-badge">{transfers.length || items.length}</span>
+      {/if}
     </button>
   </div>
 {/if}
 
 <style>
-  .transfer {padding:var(--space-md) var(--space-lg);font-size:var(--fs-label);}
-  .controls {display:flex;align-items:center;gap:var(--space-sm);margin-top:var(--space-sm);}
-  .transfer-info {font-size:var(--fs-caption);color:var(--muted);line-height:var(--lh-caption);margin-top:5px;}
+  .transfer { --task-color: var(--primary); padding: var(--space-md); font-variant-numeric: tabular-nums; font-size: var(--fs-label); }
+  .transfer + .transfer { border-top: 1px solid var(--border); }
+  .transfer .track { height: 5px; margin-block: var(--space-sm); border-radius: var(--radius-sm); }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin-top: var(--space-sm); }
+  .transfer-info { font-size: var(--fs-caption); color: var(--muted); line-height: var(--lh-caption); margin-top: var(--space-xs); }
+  .sources { overflow-wrap: anywhere; user-select: text; }
+  .speed { color: var(--primary); font-weight: 600; }
   .download-dock {
     --dock-size: 40px;
     --dock-gap: 12px;
@@ -353,7 +432,7 @@
     line-height: 16px;
   }
   .panel {
-    width: 360px;
+    width: clamp(360px, 26em, 480px);
     max-width: calc(100vw - 85px);
     max-height: min(68vh, 520px);
     transform-origin: calc(100% + var(--dock-gap) + var(--dock-size) / 2) calc(100% - var(--dock-size) / 2);
@@ -362,7 +441,7 @@
     overflow: hidden;
   }
   .panel:not([inert]) { pointer-events: auto; }
-  .panel-head { display: flex; align-items: center; justify-content: space-between; padding: 13px 12px 12px 18px; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-md) var(--panel-pad); border-bottom: 1px solid var(--divider); }
   .panel-title { font-size: var(--fs-heading); font-weight: 600; line-height: var(--lh-heading); letter-spacing: var(--tracking-title); }
   .panel-sub { margin-top: 3px; font-size: var(--fs-caption); color: var(--muted); }
   .state-msg {
@@ -378,12 +457,12 @@
     user-select: text;
   }
   .failed .state-msg { color: var(--err); }
-  .item-list { overflow: auto; padding: 4px 10px; }
+  .item-list { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 10px; }
   .task { padding: 9px; border-radius: var(--radius-sm); --task-color: var(--primary); }
   .task:hover { background: var(--bg); }
   .task.done { --task-color: var(--ok); }
   .task.error { --task-color: var(--err); }
-  .task-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .task-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); overflow-wrap: anywhere; }
   .task-label { display: flex; align-items: center; gap: 8px; font-size: var(--fs-body); color: var(--task-color); }
   .task-count { font-size: var(--fs-caption); color: var(--muted); }
   .task-name { font-size: var(--fs-caption); color: var(--muted); margin: 4px 0 7px 22px; }

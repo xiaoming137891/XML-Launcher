@@ -464,10 +464,13 @@
       <div class="field">
         <div class="field-head"><span>下载源</span></div>
         <select class="select" aria-label="下载源" bind:value={source}>
-          <option value="auto">自动（按资源选择，失败时切换）</option>
+          <option value="auto">自动选源</option>
           <option value="official">仅官方源</option>
-          <option value="mirror">仅镜像（BMCLAPI / MCIM）</option>
+          <option value="mirror">镜像优先（BMCLAPI / MCIM）</option>
         </select>
+        {#if source === 'auto'}
+          <span class="hint-text">{downloadLimit > 0 ? '限速时，下载失败才会尝试备用源。' : '游戏文件有多个来源时，自动测速，持续低速时尝试换源。'}</span>
+        {/if}
       </div>
       <div class="field">
         <span class="field-head">窗口尺寸（像素）</span>
@@ -508,7 +511,7 @@
     <p class="tip" id="first-language-help">游戏目录已有 options.txt 时，保留原来的语言和设置。</p>
   </MyCard>
 
-  <MyCard title="GPU 渲染" subtitle="为启动器界面与投影 3D 预览选择独显或核显，切换后需要重启启动器完全生效">
+  <MyCard collapsible collapsed title="GPU 渲染" subtitle="为启动器界面与投影 3D 预览选择独显或核显，切换后需要重启启动器完全生效">
     <div class="gpu-options" use:arrowFocus={'horizontal'}>
       {#each GPU_OPTIONS as opt (opt.value)}
         <button
@@ -586,7 +589,7 @@
           bind:this={concurrencyField} bind:value={downloadConcurrency} aria-invalid={invalidConcurrency} aria-describedby="download-concurrency-help" />
         <span id="download-concurrency-help" class="hint-text" class:error={invalidConcurrency} aria-live="polite">
           {#if invalidConcurrency}请输入 0 至 64 的整数
-          {:else if downloadConcurrency === 0}0 表示自动，游戏资源 32 个，其他文件 16 个
+          {:else if downloadConcurrency === 0}0 表示自动，{downloadLimit > 0 ? '限速时使用默认并发上限' : '根据网络状况调整并发数'}
           {:else}每批最多同时下载 {downloadConcurrency} 个文件，填 0 恢复自动{/if}
         </span>
       </div>
@@ -622,7 +625,7 @@
     {/if}
   </MyCard>
 
-  <MyCard title="P2P 功能" subtitle="关闭后仍可通过 GitHub Releases 更新启动器">
+  <MyCard title="P2P 功能" subtitle="管理游戏联机与文件传输">
     <label class="check-row">
       <input type="checkbox" role="switch" use:slideSwitch bind:checked={p2pEnabled} />
       启用 P2P 联机与文件传输
@@ -632,7 +635,7 @@
     </p>
   </MyCard>
 
-  <MyCard title="迁移启动设置" subtitle="仅包含内存、垃圾回收器、窗口和进程优先级。账号、路径、自定义参数和网络设置不会迁移。">
+  <MyCard collapsible collapsed title="迁移启动设置" subtitle="仅包含内存、垃圾回收器、窗口和进程优先级。账号、路径、自定义参数和网络设置不会迁移。">
     <div class="actions">
       <button class="btn btn-secondary" disabled={transferring || saving || !$settings} onclick={() => transfer('import')}>导入设置</button>
       <button class="btn btn-secondary" disabled={transferring || saving || !$settings} onclick={() => transfer('export')}>导出当前设置</button>
@@ -688,16 +691,11 @@
   .save-row {
     flex: none;
     align-self: flex-end;
-    padding: 5px;
-    border-radius: 99px;
-    background: var(--sidebar);
-    border: 1px solid var(--glass-rim);
-    box-shadow: var(--glass-inset), var(--shadow-1);
-    backdrop-filter: var(--frost);
+    padding-block: var(--space-xs);
   }
   :global(.app-root:has(.download-dock)) .save-row { margin-right: 56px; }
   .label { color: var(--text-dim); font-size: var(--fs-label); }
-  .gpu-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .gpu-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11em), 1fr)); gap: 8px; }
   .gpu-option {
     display: flex;
     flex-direction: column;

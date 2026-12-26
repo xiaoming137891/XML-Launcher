@@ -28,12 +28,33 @@ $destinationPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPath
 if ([IO.Path]::GetExtension($destinationPath) -ine '.zip') { throw '请指定 ZIP 文件名。' }
 if ([IO.File]::Exists($destinationPath)) { throw '目标文件已存在，请将它备份或使用 -Destination 指定新位置。' }
 $entries = [ordered]@{
+    'XML/liquid-glass-LICENSE.txt' = Join-Path $root 'src\components\liquid-glass\LICENSE'
+    'XML/ui-licenses.txt' = Join-Path $root 'src\lib\ui-licenses.txt'
     'XML/使用说明.txt' = Join-Path $root '发布包\使用说明.txt'
     'XML/PCL-LICENCE.txt' = Join-Path $root 'static\pcl\LICENCE.txt'
     'XML/XML.exe' = $source.FullName
     'XML/aria2/aria2c.exe' = Join-Path $root 'aria2\aria2c.exe'
     'XML/aria2/COPYING' = Join-Path $root 'aria2\COPYING'
     'XML/aria2/说明.txt' = Join-Path $root 'aria2\说明.txt'
+}
+# 绿色版附带的辅助组件采用固定清单，禁止将房间配置、日志或其他本机文件打入包中。
+$helper = Join-Path $root 'EasyTier'
+if (Test-Path -LiteralPath (Join-Path $helper 'easytier-core.exe') -PathType Leaf) {
+    $hashes = @{
+        'easytier-core.exe' = 'e0b4c1fdb1041e179235451ad6433d691e4b2978e87e8c762db48cb7baa747a9'
+        'EasyTier-2.7.2-source.zip' = '776951962e23085ebba0b55414a79a308c869d21b0139fdc03213d8e9a56fc4f'
+    }
+    foreach ($file in $hashes.Keys) {
+        if ((Get-FileHash -LiteralPath (Join-Path $helper $file) -Algorithm SHA256).Hash -ine $hashes[$file]) {
+            throw "EasyTier 文件校验失败 $file"
+        }
+    }
+    foreach ($file in @('easytier-core.exe','EasyTier-2.7.2-source.zip','LICENSE','COPYING.GPL-3.0','NOTICE.txt','README.md','SHA256SUMS.txt')) {
+        $entries["XML/EasyTier/$file"] = Join-Path $helper $file
+    }
+    $entries['XML/联机说明.md'] = Join-Path $root 'docs\P2P.md'
+} else {
+    Write-Warning '未附带 EasyTier 文件夹，本包仅使用标准 iroh 线路。'
 }
 # Build the public defaults from the parameter, never from a live launcher data folder.
 $configName = 'XML/PCLLauncherData/updater.json'

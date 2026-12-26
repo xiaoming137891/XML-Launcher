@@ -38,12 +38,13 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 14px 20px 10px;
+    padding: var(--panel-pad) var(--space-pane) var(--space-md);
+    flex-wrap: wrap;
     flex: 0 0 auto;
   }
   .back { flex: 0 0 auto; }
   .tt { flex: 1; min-width: 0; }
-  h1 { margin: 0; font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-title); letter-spacing: var(--tracking-title); }
+  h1 { margin: 0; font-size: var(--fs-title); font-weight: 700; line-height: var(--lh-title); letter-spacing: var(--tracking-title); }
   p { margin: 3px 0 0; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
-  .acts { display: flex; align-items: center; gap: 8px; }
+  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 </style>

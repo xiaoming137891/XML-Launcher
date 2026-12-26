@@ -25,3 +25,9 @@ mc-launcher-data/
 /signed/
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
+/EasyTier/*
+!/EasyTier/README.md
+!/EasyTier/NOTICE.txt
+!/EasyTier/LICENSE
+!/EasyTier/COPYING.GPL-3.0
+!/EasyTier/SHA256SUMS.txt

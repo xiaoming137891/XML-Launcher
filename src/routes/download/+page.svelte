@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Confirm from '$lib/components/Confirm.svelte';
   import { selection as slideSelection } from '$lib/selection';
   import { DOWNLOAD_TABS as TABS, home } from '$lib/stores/home';
   import { onMount, onDestroy, tick } from 'svelte';
@@ -1284,9 +1285,9 @@
       disabled={sourceSaving || installing}
       onchange={(e) => changeSource(e.currentTarget.value as DownloadSource)}
     >
-      <option value="auto">自动切换</option>
+      <option value="auto">自动选源</option>
       <option value="official">仅官方源</option>
-      <option value="mirror">仅镜像（BMCLAPI）</option>
+      <option value="mirror">镜像优先（BMCLAPI）</option>
     </select>
   </label>
 {/snippet}
@@ -1306,7 +1307,7 @@
 <div class="pcl-split">
   <nav class="pcl-sidebar" use:slideSelection={'y'} use:arrowFocus={'vertical'} aria-label="下载分类">
     {#each visibleTabs as item, index (item.k)}
-      {#if index === 1}<div class="pcl-section">社区资源</div>{/if}
+      {#if index === 0}<div class="pcl-section">游戏安装</div>{:else if index === 1}<div class="pcl-section">社区资源</div>{/if}
       <div class="tab-row">
         <button
           class="pcl-nav-item"
@@ -1911,15 +1912,10 @@
 </Modal>
 
 <!-- 同名文件覆盖确认 -->
-<Modal open={overwriteIntent !== null} title="文件已存在" width={460} onClose={() => (overwriteIntent = null)}>
-  <p class="tip">
-    目标文件夹中已存在同名文件，但 SHA1 与下载源文件不一致。是否覆盖？
-  </p>
-  {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (overwriteIntent = null)}>取消</button>
-    <button class="btn btn-danger" onclick={confirmOverwrite}>覆盖安装</button>
-  {/snippet}
-</Modal>
+<Confirm open={overwriteIntent !== null} title="文件已存在？"
+  description="同名文件的 SHA1 与下载源不一致。覆盖后将无法恢复原文件。"
+  confirmLabel="覆盖安装"
+  onCancel={() => (overwriteIntent = null)} onConfirm={confirmOverwrite} />
 
 <style>
   .tab-row { position: relative; }
@@ -1948,7 +1944,7 @@
     .tab-row .refresh { opacity: 1; pointer-events: auto; }
   }
   .tab-row .refresh:disabled { pointer-events: none; }
-  .download-pane { font-variant-numeric: tabular-nums; }
+  .download-pane { container-type: inline-size; font-variant-numeric: tabular-nums; }
   .game-row, .loader-row, .loader-head, .resource, .project-version, .project-group-head { --press-scale: .993; }
   .download-main { display: flex; position: relative; flex: 1; min-width: 0; min-height: 0; }
   .download-pane > :global(*) { flex-shrink: 0; }
@@ -1957,7 +1953,7 @@
   .loading:only-child { margin: auto; }
   .source-picker { display: flex; align-items: center; gap: 7px; font-size: var(--fs-caption); color: var(--text-dim); }
   .source-picker .select { min-height: max(28px, 1.8em); height: auto; font-size: inherit; padding: 0 6px; }
-  .game-list { padding: 0 18px 12px 20px; }
+  .game-list { padding: 0 var(--panel-pad) var(--space-sm); }
   .game-row, .loader-row, .resource {
     display: flex;
     width: 100%;
@@ -1967,7 +1963,7 @@
     text-align: left;
     padding: 0 7px;
   }
-  .game-row { min-height: 42px; padding-block: 3px; }
+  .game-row { min-height: var(--row-height); padding-block: 3px; }
   .game-row:hover, .loader-row:hover, .loader-row.selected, .resource:hover {
     color: var(--primary-dim);
     background: var(--card-hover);
@@ -2006,7 +2002,7 @@
   .loader-content { padding: 0 18px 15px 20px; }
   .loader-note { font-size: var(--fs-label); line-height: var(--lh-body); color: var(--text-dim); }
   .loader-list { max-height: 224px; overflow-y: auto; }
-  .loader-row { min-height: max(32px, 1.85em); font-size: var(--fs-label); overflow-wrap: anywhere; }
+  .loader-row { min-height: max(32px, calc(var(--row-height) - 14px), 1.85em); font-size: var(--fs-label); overflow-wrap: anywhere; }
   .loader-row.selected { box-shadow: inset 3px 0 0 var(--primary); }
   .api-check { cursor: pointer; flex-wrap: wrap; padding-block: var(--space-xs); }
   .api-check input { margin: 0; }
@@ -2025,23 +2021,23 @@
 
   .search-grid {
     display: grid;
-    grid-template-columns: auto minmax(0, 2.5fr) auto minmax(118px, 1fr);
+    grid-template-columns: max-content minmax(0, 2fr) max-content minmax(9em, 1fr);
     gap: 12px 14px;
     align-items: center;
-    padding: 4px var(--space-lg) 16px;
+    padding: var(--space-xs) var(--panel-pad) var(--panel-pad);
     font-size: var(--fs-label);
   }
-  .search-grid > :nth-child(4n+3) { margin-left: 32px; }
+  .search-grid > :nth-child(4n+3) { margin-left: var(--space-sm); }
   .search-grid .input, .search-grid .select { min-height: max(34px, 2em); font-size: var(--fs-label); width: 100%; }
   .search-filters, .search-actions { display: flex; gap: 10px; min-width: 0; }
   .search-filters .select { flex: 1; }
   .target { color: var(--muted); font-size: var(--fs-caption); }
-  .search-actions { grid-column: 1 / -1; gap: 9px; margin-top: 6px; flex-wrap: wrap; }
+  .search-actions { grid-column: 1 / -1; gap: var(--space-sm); padding-top: var(--space-md); flex-wrap: wrap; border-top: 1px solid var(--divider); }
   .search-actions .btn { min-width: 92px; min-height: 35px; }
   .search-grid .search-actions .category { width:auto; max-width:40%; min-width: 8em; }
   .search-actions .category:first-of-type {margin-left:auto;}
   .results { padding: 12px; min-width: 0; }
-  .resource { min-height: 74px; padding-block: 7px; }
+  .resource { min-height: calc(var(--row-height) + 22px); padding-block: var(--space-sm); }
   .resource img { object-fit: contain; border-radius: 6px; flex: 0 0 auto; }
   .author { margin-left: 8px; }
   .resource-info, .resource-stats { display: flex; align-items: center; gap: 5px; }
@@ -2076,9 +2072,11 @@
     padding: 12px 16px;
     z-index: 2;
   }
-  @media (max-width: 900px) {
-    .search-grid { column-gap: 10px; }
-    .search-grid > :nth-child(4n+3) { margin-left: 5px; }
+  @container (max-width: 42em) {
+    .search-grid { grid-template-columns: auto minmax(0,1fr); gap: var(--space-sm) var(--space-md); }
+    .search-grid > :nth-child(4n+3) { margin-left: 0; }
+    .search-actions .category:first-of-type { margin-left: 0; }
+    .search-grid .search-actions .category { max-width: 100%; flex: 1 0 9em; }
   }
   .empty-state {
     display: flex; flex-direction: column; align-items: center; justify-content: center;

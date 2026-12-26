@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Confirm from '$lib/components/Confirm.svelte';
   import { slideSwitch } from '$lib/fluid-controls';
   import { selection as slideSelection } from '$lib/selection';
   import { onMount, tick } from 'svelte';
@@ -201,8 +202,8 @@
   }
 
   async function clearLogs() {
-    const r = await call(CMD.clearLogs);
     confirmClear = false;
+    const r = await call(CMD.clearLogs);
     if (r.code === 200) {
       hint('success', '日志已清空');
       lines = [];
@@ -350,13 +351,10 @@
   {/snippet}
 </Modal>
 
-<Modal open={confirmClear} title="清空日志" width={420} onClose={() => (confirmClear = false)}>
-  <p class="danger-text">将删除启动器日志目录和游戏根目录 logs 下的所有 .log 文件，包含网络日志。此操作不可恢复。</p>
-  {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (confirmClear = false)}>取消</button>
-    <button class="btn btn-danger" onclick={clearLogs}>确认清空</button>
-  {/snippet}
-</Modal>
+<Confirm open={confirmClear} title="清空日志？"
+  description="将永久删除启动器和游戏日志目录中的所有 .log 文件，包括网络日志。"
+  confirmLabel="清空日志"
+  onCancel={() => (confirmClear = false)} onConfirm={clearLogs} />
 
 <style>
   .log-tabs { display: flex; gap: 5px; flex-wrap: wrap; }
@@ -381,7 +379,7 @@
     flex-direction: column;
     overflow: hidden;
   }
-  .toolbar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 10px 16px; }
+  .toolbar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: var(--space-md) var(--panel-pad); }
   .toolbar + .toolbar { padding-top: 0; }
   .version { width: 160px; max-width: 100%; }
   .check { display: flex; align-items: center; gap: 5px; font-size: var(--fs-label); }
@@ -408,7 +406,7 @@
     min-height: 0;
     overflow: auto;
     border-top: 1px solid var(--border);
-    padding: 10px 16px;
+    padding: var(--space-md) var(--panel-pad);
     margin: 0;
     font-family: Consolas, "Cascadia Mono", monospace;
     font-size: var(--fs-label);
@@ -418,12 +416,12 @@
     user-select: text;
   }
   .log-box:focus-visible, .crash-box:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .log-line { display: flex; gap: 10px; }
+  .log-line { display: flex; gap: var(--space-md); padding-block: 2px; line-height: var(--lh-body); }
   .time { color: var(--text-dim); flex: 0 0 auto; }
   .level { flex: 0 0 52px; color: var(--primary); }
   .text { flex: 1; }
   .log-line.warn .level, .log-line.warn .text { color: var(--warn); }
-  .log-line.err .level, .log-line.err .text, .error-text, .danger-text { color: var(--err); }
+  .log-line.err .level, .log-line.err .text, .error-text { color: var(--err); }
   .empty-state {
     flex: 1;
     display: flex;
@@ -435,5 +433,4 @@
     font-size: var(--fs-body);
   }
   .empty-icon { color: var(--ok); }
-  .danger-text { font-size: var(--fs-label); line-height: var(--lh-body); margin: 0; }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Confirm from '$lib/components/Confirm.svelte';
   import { slideSwitch } from '$lib/fluid-controls';
   import { selection as slideSelection } from '$lib/selection';
   import { onMount, onDestroy } from 'svelte';
@@ -423,9 +424,18 @@
     }
   }
 
+  let deleteItem = $state<{kind:'skin'|'cape', file:string, name:string} | null>(null);
+
+  function confirmRemoval() {
+    const item = deleteItem;
+    deleteItem = null;
+    if (!item) return;
+    if (item.kind === 'skin' && item.file === selectedSkinFile) void deleteSelectedSkin();
+    if (item.kind === 'cape' && item.file === selectedCapeFile) void deleteSelectedCape();
+  }
+
   async function deleteSelectedSkin() {
     if (!selectedSkinFile) return;
-    if (!window.confirm(`确定删除皮肤「${renameValue || selectedSkinFile}」？`)) return;
     const r = await call(CMD.deleteSkin, { file: selectedSkinFile });
     if (r.code === 200) {
       selectedSkinFile = '';
@@ -442,7 +452,6 @@
 
   async function deleteSelectedCape() {
     if (!selectedCapeFile) return;
-    if (!window.confirm('确定删除这个披风文件？')) return;
     const r = await call(CMD.deleteCape, { file: selectedCapeFile });
     if (r.code === 200) {
       selectedCapeFile = '';
@@ -784,7 +793,7 @@
                   onkeydown={(e) => e.key === 'Enter' && !e.isComposing && !e.repeat && renameSelectedSkin()}
                 />
                 <button class="btn btn-secondary btn-sm" onclick={renameSelectedSkin}>重命名</button>
-                <button class="btn btn-text btn-sm remove" onclick={deleteSelectedSkin}><NavIcon name="delete" size={13} />删除</button>
+                <button class="btn btn-text btn-sm remove" onclick={() => deleteItem = {kind:'skin', file:selectedSkinFile, name:renameValue || selectedSkinFile}}><NavIcon name="delete" size={13} />删除</button>
               </div>
             {/if}
           </div>
@@ -848,7 +857,7 @@
             {/each}
           </div>
           {#if selectedCapeFile}
-            <button class="btn btn-text btn-sm remove cape-delete" onclick={deleteSelectedCape}><NavIcon name="delete" size={13} />删除披风文件</button>
+            <button class="btn btn-text btn-sm remove cape-delete" onclick={() => deleteItem = {kind:'cape', file:selectedCapeFile, name:selectedCapeFile}}><NavIcon name="delete" size={13} />删除披风文件</button>
           {/if}
         {:else}
           <p class="tip">披风库为空。支持 64×32 / 22×17 的 PNG。</p>
@@ -858,15 +867,19 @@
   </div>
 </div>
 
+<Confirm open={deleteItem !== null} title={deleteItem?.kind === 'cape' ? '删除披风？' : '删除皮肤？'}
+  description="将永久删除本地文件「{deleteItem?.name}」。"
+  confirmLabel="删除文件" onCancel={() => deleteItem = null} onConfirm={confirmRemoval} />
+
 <style>
   .skin-page {
     display: grid;
     grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
     align-items: start;
-    gap: 15px;
+    gap: var(--section-gap);
   }
   .preview-col { position: sticky; top: 0; min-width: 0; }
-  .side-col { display: flex; flex-direction: column; gap: 15px; min-width: 0; container-type: inline-size; }
+  .side-col { display: flex; flex-direction: column; gap: var(--section-gap); min-width: 0; container-type: inline-size; }
   .preview-stage {
     height: clamp(170px, calc(100vh - 305px), 520px);
     border-radius: 6px;
@@ -976,8 +989,8 @@
   .skin-library-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(max(72px, calc(var(--fs-caption) * 5 + 12px)), 1fr));
-    gap: 7px;
-    max-height: 360px;
+    gap: var(--space-sm);
+    max-height: min(52vh, 400px);
     overflow: auto;
     padding-right: 2px;
   }
@@ -994,7 +1007,7 @@
     text-align: center;
   }
   .skin-card:hover { border-color: var(--primary-dim); }
-  .skin-card.active { border-color: var(--primary); background: var(--pcl-active); }
+  .skin-card.active { box-shadow: inset 0 -3px var(--primary); border-color: var(--primary); background: var(--pcl-active); }
   .skin-card-view {
     width: 100%;
     height: 96px;

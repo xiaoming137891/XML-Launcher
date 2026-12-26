@@ -61,9 +61,9 @@
   .title-wrap {
     flex: 1;
     min-width: 0;
-    min-height: 45px;
+    min-height: calc(var(--row-height) - 6px);
     gap: 10px;
-    padding: 9px var(--space-lg);
+    padding: var(--space-sm) var(--panel-pad);
     --press-scale: .993;
     text-align: left;
     border-radius: var(--radius);
@@ -74,7 +74,7 @@
   .s { font-size: var(--fs-caption); color: var(--muted); line-height: var(--lh-caption); }
   .chev { margin-left: auto; color: var(--muted); transition: transform var(--dur-reveal) var(--spring-ui); }
   .chev.open { transform: rotate(180deg); }
-  .acts { gap: 6px; flex-wrap: wrap; margin: 5px 12px 5px 0; }
-  .body.padded { padding: 14px var(--space-lg) 17px; }
+  .acts { max-width: 75%; gap: 8px; flex-wrap: wrap; margin: 5px 12px 5px 0; }
+  .body.padded { padding: var(--panel-pad); }
   .head + .body.padded { padding-top: 2px; }
 </style>

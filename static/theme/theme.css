@@ -39,18 +39,17 @@ html[data-ui-enabled='true'] body {
 }
 
 /* 输入框、按钮跟随文字样式 */
-html[data-ui-enabled='true'] button,
+html[data-ui-enabled='true'] button:not(:where([data-xml-glass], [data-xml-glass] *)),
 html[data-ui-enabled='true'] .input,
 html[data-ui-enabled='true'] .select,
 html[data-ui-enabled='true'] textarea {
   font-family: inherit;
   font-size: var(--ui-font-size, 14px);
 }
-html[data-ui-enabled='true'] .btn-sm,
-html[data-ui-enabled='true'] .btn.btn-sm {
+html[data-ui-enabled='true'] .btn-sm:not(:where([data-xml-glass], [data-xml-glass] *)) {
   font-size: calc(var(--ui-font-size, 14px) * 0.93);
 }
-html[data-ui-enabled='true'] .btn-text {
+html[data-ui-enabled='true'] .btn-text:not(:where([data-xml-glass], [data-xml-glass] *)) {
   font-size: var(--ui-font-size, 14px);
 }
 
@@ -101,67 +100,13 @@ html[data-ui-enabled='true'] .app-root {
   z-index: 1;
 }
 
-/* ---------------------------------------------------------------------------
- * 磨砂玻璃：仅在 glass 系列且支持 backdrop-filter 时启用
- * ------------------------------------------------------------------------- */
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .titlebar,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .pcl-sidebar,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .my-card,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .card,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .big-card,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .version-card,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .hit-card,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .version-pane,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .install-card,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .up-card,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .gate-card,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .dialog,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .download-dock > .panel,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .launch-panel,
-html[data-ui-enabled='true'][data-ui-category='glass']:not([data-ui-fallback='solid']) .hero {
-  -webkit-backdrop-filter: blur(var(--ui-blur, 18px)) saturate(1.18);
-  backdrop-filter: blur(var(--ui-blur, 18px)) saturate(1.18);
+/* 旧磨砂偏好只影响悬浮提示和下载进度。液态玻璃控件自行管理材质。 */
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  html[data-ui-category='glass']:not([data-ui-fallback='solid']) :is(.hint, .download-dock > .panel):not(:where([data-xml-glass], [data-xml-glass] *)) {
+    --frost: blur(var(--ui-blur)) saturate(1.18);
+  }
 }
 
-/* 纯色面板系列：明确关闭所有模糊，即使浏览器支持也不使用 */
-html[data-ui-enabled='true'][data-ui-category='solid'] .titlebar,
-html[data-ui-enabled='true'][data-ui-category='solid'] .pcl-sidebar,
-html[data-ui-enabled='true'][data-ui-category='solid'] .my-card,
-html[data-ui-enabled='true'][data-ui-category='solid'] .card,
-html[data-ui-enabled='true'][data-ui-category='solid'] .big-card,
-html[data-ui-enabled='true'][data-ui-category='solid'] .version-card,
-html[data-ui-enabled='true'][data-ui-category='solid'] .hit-card,
-html[data-ui-enabled='true'][data-ui-category='solid'] .version-pane,
-html[data-ui-enabled='true'][data-ui-category='solid'] .install-card,
-html[data-ui-enabled='true'][data-ui-category='solid'] .up-card,
-html[data-ui-enabled='true'][data-ui-category='solid'] .gate-card,
-html[data-ui-enabled='true'][data-ui-category='solid'] .dialog,
-html[data-ui-enabled='true'][data-ui-category='solid'] .download-dock > .panel,
-html[data-ui-enabled='true'][data-ui-category='solid'] .launch-panel,
-html[data-ui-enabled='true'][data-ui-category='solid'] .hero {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-/* 自动降级：不支持 backdrop-filter 时效果等同纯色面板 */
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .titlebar,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .pcl-sidebar,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .my-card,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .card,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .big-card,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .version-card,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .hit-card,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .version-pane,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .install-card,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .up-card,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .gate-card,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .dialog,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .download-dock > .panel,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .launch-panel,
-html[data-ui-enabled='true'][data-ui-fallback='solid'] .hero {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
 
 /* ---------------------------------------------------------------------------
  * 面板边框 / 悬浮态 / 主色强调
@@ -177,7 +122,7 @@ html[data-ui-enabled='true'] .version-pane,
 html[data-ui-enabled='true'] .install-card,
 html[data-ui-enabled='true'] .up-card,
 html[data-ui-enabled='true'] .gate-card,
-html[data-ui-enabled='true'] .dialog,
+html[data-ui-enabled='true'] .dialog:not(:where([data-xml-glass], [data-xml-glass] *)),
 html[data-ui-enabled='true'] .launch-panel,
 html[data-ui-enabled='true'] .hero,
 html[data-ui-enabled='true'] .download-dock > .panel {
@@ -189,9 +134,6 @@ html[data-ui-enabled='true'] .launch-panel,
 html[data-ui-enabled='true'] .hero {
   background: var(--ui-hero, linear-gradient(180deg, rgba(44, 44, 64, 0.9), rgba(38, 38, 54, 0.9)));
 }
-
-/* 主按钮与副标题沿用描边样式，避免自定义主色同时用于文字和背景。 */
-html[data-ui-enabled='true'] .btn-primary { color: var(--primary); }
 
 /* 选中态使用主题主色的半透明色 */
 html[data-ui-enabled='true'] .settings-tab.active,
@@ -258,7 +200,7 @@ html[data-ui-enabled='true'] .select {
 html[data-ui-enabled='true'] .input::placeholder,
 html[data-ui-enabled='true'] textarea::placeholder {
   color: var(--ui-text-dim, #9a9ab0);
-  opacity: 0.7;
+  opacity: 1;
 }
 
 /* 标签 / 徽章 */
@@ -321,7 +263,7 @@ html[data-ui-enabled='true'][data-ui-icon-slots~='tab5'] [data-icon-slot='tab5']
 html[data-ui-enabled='true'][data-ui-icon-slots~='tab6'] [data-icon-slot='tab6'] { --custom-icon: var(--ui-icon-tab6); --original-icon: 0; }
 
 /* 功能按钮图标（主按钮前缀） */
-html[data-ui-enabled='true'][data-ui-icon-slots~='primary'] .btn-primary::before {
+html[data-ui-enabled='true'][data-ui-icon-slots~='primary'] .btn-primary:not(:where([data-xml-glass], [data-xml-glass] *))::before {
   content: '';
   width: 16px;
   height: 16px;

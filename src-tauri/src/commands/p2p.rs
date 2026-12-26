@@ -288,6 +288,7 @@ async fn ensure_started() -> AppResult<()> {
         .map_err(|e| AppError::inner(format!("P2P 存储初始化失败: {}", e)))?;
 
     let endpoint = Endpoint::builder(presets::N0)
+        .path_selector(std::sync::Arc::new(room::LowestLatency))
         .secret_key(secret)
         .bind()
         .await
@@ -390,7 +391,9 @@ pub fn list_virtual_adapters() -> ApiResp<Vec<AdapterInfo>> {
 // 传输可以持续数分钟。只复制句柄，避免传输期间阻塞关闭房间或停止节点。
 async fn transfer_handles() -> AppResult<(FsStore, Endpoint)> {
     let guard = runtime().lock().await;
-    let rt = guard.as_ref().ok_or_else(|| AppError::inner("P2P 节点未启动"))?;
+    let rt = guard
+        .as_ref()
+        .ok_or_else(|| AppError::inner("P2P 节点未启动"))?;
     Ok((rt.store.clone(), rt.endpoint.clone()))
 }
 

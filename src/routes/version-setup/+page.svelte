@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Confirm from '$lib/components/Confirm.svelte';
   import { selection as slideSelection } from '$lib/selection';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
@@ -303,13 +304,13 @@
   async function confirmDelete() {
     const t = deleteTarget;
     if (!t || !targetName) return;
+    deleteTarget = null;
     const r =
       folder === 'mods'
         ? await call(CMD.deleteMod, { version: targetName, file: t.file })
         : await call(CMD.deleteFolderFile, { version: targetName, folder, file: t.file });
     if (r.code === 200) {
       hint('success', `已删除 ${t.name}`);
-      deleteTarget = null;
       await Promise.all([load(), refreshVersions()]);
     } else {
       hint('error', r.msg);
@@ -585,13 +586,10 @@
   {/snippet}
 </Modal>
 
-<Modal open={deleteTarget !== null} title="删除文件" width={440} onClose={() => (deleteTarget = null)}>
-  <p class="danger-text">确认删除 <b>{deleteTarget?.file}</b>？此操作不可恢复。</p>
-  {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (deleteTarget = null)}>取消</button>
-    <button class="btn btn-danger" onclick={confirmDelete}>确认删除</button>
-  {/snippet}
-</Modal>
+<Confirm open={deleteTarget !== null} title="删除文件？"
+  description="将永久删除「{deleteTarget?.file}」。此操作无法撤销。"
+  confirmLabel="删除文件"
+  onCancel={() => (deleteTarget = null)} onConfirm={confirmDelete} />
 
 <style>
   .export-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-md);row-gap:var(--space-xs);}
@@ -608,7 +606,7 @@
   .pcl-pane { font-variant-numeric: tabular-nums; }
   .version-select { margin-top: auto; display: flex; flex-direction: column; padding-bottom: 14px; }
   .version-select .select { margin: 0 12px; font-size: var(--fs-caption); padding: 0 5px; }
-  .summary, .file-row { display: flex; align-items: center; gap: 10px; min-height: 42px; }
+  .summary, .file-row { display: flex; align-items: center; gap: var(--space-md); min-height: var(--row-height); }
   .summary { margin: 7px 16px; }
   .file-main { flex: 1; min-width: 0; }
   .file-name { font-size: var(--fs-body); line-height: var(--lh-heading); }
@@ -628,13 +626,13 @@
   .search :global(svg) { left: 12px; position: absolute; pointer-events: none; }
   .search input { width: 100%; padding-left: 36px; }
   .file-list { padding: 0 18px 15px 20px; }
-  .file-row { padding: 0 6px; border-radius: 6px; }
+  .file-row { padding: 0 var(--space-sm); border-radius: var(--radius-sm); }
   .file-row:hover, .file-row:focus-within { background: var(--pcl-hover); }
   .file-row.broken { color: var(--err); }
   .file-row input { width: 19px; height: 19px; accent-color: var(--primary); cursor: pointer; }
   .status { font-size: var(--fs-caption); color: var(--text-dim); }
   .centered { margin: auto; }
-  .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 22px; color: var(--text-dim); font-size: 13px; }
+  .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 22px; color: var(--text-dim); font-size: var(--fs-label); }
   .empty h2 { width: 100%; text-align: center; font-size: var(--fs-title); font-weight: 600; line-height: var(--lh-title); letter-spacing: var(--tracking-title); color: var(--text); margin: 0; padding-bottom: 9px; border-bottom: 2px solid var(--primary); }
   .empty p { margin: 0 10px; line-height: 1.8; }
   .empty .btn { min-width: 140px; min-height: 35px; }

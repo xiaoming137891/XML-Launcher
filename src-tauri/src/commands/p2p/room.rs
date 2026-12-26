@@ -1,5 +1,5 @@
 //! XML 游戏房间。与文件传输共用节点，但协议、授权和生命周期独立。
-//! 邀请码只含节点公钥与本次房间的随机口令，不接受 IP、域名或目标端口。
+//! 邀请码只含节点公钥与本次房间的随机口令和可选辅助密钥，不接受 IP、域名或目标端口。
 use std::{io, net::Ipv4Addr, sync::Arc, time::Duration};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -25,11 +25,19 @@ use super::{
 };
 use crate::error::{to_resp, ApiResp, AppError, AppResult};
 
+mod assist;
+mod latency;
+mod loopback;
+mod routes;
+use assist::{Assist, Network};
+pub(super) use latency::LowestLatency;
+
 #[cfg(test)]
 mod tests;
 
 pub(super) const ALPN: &[u8] = b"xml/minecraft-room/1";
 const PREFIX: &str = "XML1-";
+const EXTENDED: &str = "XML2-";
 const TIMEOUT: Duration = Duration::from_secs(5);
 type Pass = [u8; 16];
 
@@ -37,6 +45,9 @@ type Pass = [u8; 16];
 pub struct RoomInfo {
     hosting: bool,
     code: Option<String>,
+    legacy_code: Option<String>,
+    assist: &'static str,
+    relays: Vec<latency::RelayInfo>,
     port: u16,
     peers: Vec<Peer>,
 }
@@ -45,6 +56,7 @@ pub struct RoomInfo {
 struct Peer {
     id: String,
     relay: Option<bool>,
+    assisted: bool,
     rtt_ms: Option<u64>,
 }
 
@@ -52,6 +64,8 @@ struct Room {
     host: Option<(World, Pass, String)>,
     port: u16,
     peers: Vec<Connection>,
+    assist: Assist,
+    legacy_code: Option<String>,
     worker: AbortHandle,
 }
 
@@ -65,10 +79,19 @@ impl Drop for Room {
 }
 
 impl Room {
-    fn info(&self) -> RoomInfo {
+    fn info(&self, endpoint: &Endpoint) -> RoomInfo {
+        let status = self.assist.status();
+        let mut code = self.host.as_ref().map(|(_, _, code)| code.clone());
+        let mut legacy_code = self.legacy_code.clone();
+        if status != "active" && legacy_code.is_some() {
+            code = legacy_code.take();
+        }
         RoomInfo {
             hosting: self.host.is_some(),
-            code: self.host.as_ref().map(|(_, _, code)| code.clone()),
+            code,
+            legacy_code,
+            assist: status,
+            relays: latency::snapshot(endpoint),
             port: self.port,
             peers: self
                 .peers
@@ -78,7 +101,13 @@ impl Room {
                         .paths()
                         .iter()
                         .find(|p| p.is_selected())
-                        .map(|p| (p.is_relay(), p.rtt().as_millis() as u64));
+                        .map(|p| {
+                            (
+                                p.is_relay(),
+                                p.rtt().as_millis() as u64,
+                                self.assist.owns(p.remote_addr()),
+                            )
+                        });
                     Peer {
                         id: connection
                             .remote_id()
@@ -87,6 +116,7 @@ impl Room {
                             .take(10)
                             .collect(),
                         relay: path.map(|v| v.0),
+                        assisted: path.is_some_and(|v| v.2),
                         rtt_ms: path.map(|v| v.1),
                     }
                 })
@@ -102,7 +132,7 @@ struct State {
 }
 
 #[derive(Clone, Default)]
-pub(super) struct Rooms(Arc<Mutex<State>>);
+pub(super) struct Rooms(Arc<Mutex<State>>, Arc<tokio::sync::Notify>);
 
 // 不把邀请码写入调试输出。
 impl std::fmt::Debug for Rooms {
@@ -111,24 +141,42 @@ impl std::fmt::Debug for Rooms {
     }
 }
 
-fn invite(id: EndpointId, pass: Pass) -> String {
-    let mut bytes = [0u8; 48];
-    bytes[..32].copy_from_slice(id.as_bytes());
-    bytes[32..].copy_from_slice(&pass);
-    format!("{PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes))
+fn invite(id: EndpointId, pass: Pass, secret: Option<Pass>) -> String {
+    let mut bytes = Vec::with_capacity(64);
+    bytes.extend_from_slice(id.as_bytes());
+    bytes.extend_from_slice(&pass);
+    let prefix = if let Some(secret) = secret {
+        bytes.extend_from_slice(&secret);
+        EXTENDED
+    } else {
+        PREFIX
+    };
+    format!("{prefix}{}", URL_SAFE_NO_PAD.encode(bytes))
 }
 
-fn decode(code: &str) -> AppResult<(EndpointId, Pass)> {
-    let invalid = || AppError::param("邀请码格式不正确，请完整粘贴房主发送的 XML1- 邀请码。");
-    let data = code
-        .trim()
-        .strip_prefix(PREFIX)
-        .filter(|s| s.len() == 64)
-        .ok_or_else(invalid)?;
-    let bytes = URL_SAFE_NO_PAD.decode(data).map_err(|_| invalid())?;
+fn decode(code: &str) -> AppResult<(EndpointId, Pass, Option<Pass>)> {
+    let invalid = || AppError::param("邀请码格式不正确，请完整粘贴 XML1- 或 XML2- 邀请码。");
+    let (encoded, len) = match code.trim() {
+        s if s.starts_with(PREFIX) => (&s[PREFIX.len()..], 48),
+        s if s.starts_with(EXTENDED) => (&s[EXTENDED.len()..], 64),
+        _ => return Err(invalid()),
+    };
+    if encoded.len() != (len * 8usize).div_ceil(6) {
+        return Err(invalid());
+    }
+    let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| invalid())?;
+    if bytes.len() != len {
+        return Err(invalid());
+    }
     let id = EndpointId::from_bytes(bytes[..32].try_into().map_err(|_| invalid())?)
         .map_err(|_| invalid())?;
-    Ok((id, bytes[32..].try_into().map_err(|_| invalid())?))
+    let pass = bytes[32..48].try_into().map_err(|_| invalid())?;
+    let secret = if len == 64 {
+        Some(bytes[48..].try_into().map_err(|_| invalid())?)
+    } else {
+        None
+    };
+    Ok((id, pass, secret))
 }
 
 impl State {
@@ -147,10 +195,34 @@ impl Rooms {
     pub(super) async fn stop(&self) {
         let mut state = self.0.lock().await;
         state.stopped = true;
+        self.1.notify_waiters();
         state.room = None;
     }
 
-    async fn host(&self, id: EndpointId, world: World) -> AppResult<RoomInfo> {
+    async fn host(
+        &self,
+        endpoint: &Endpoint,
+        world: World,
+        network: Option<Network>,
+    ) -> AppResult<RoomInfo> {
+        let cancelled = self.1.notified();
+        self.0.lock().await.available()?;
+        let id = endpoint.id();
+        let mut secret = [0; 16];
+        OsRng.fill_bytes(&mut secret);
+        let port = endpoint
+            .bound_sockets()
+            .into_iter()
+            .find(|s| s.is_ipv4())
+            .map(|s| s.port());
+        let assist = match (network, port) {
+            (None, _) => Assist::Off("disabled"),
+            (_, None) => Assist::Off("failed"),
+            (Some(network), Some(port)) => tokio::select! {
+                _ = cancelled => return Err(AppError::param("已取消创建房间。")),
+                helper = Assist::start(secret, Some(port), network) => helper,
+            },
+        };
         let mut state = self.0.lock().await;
         state.available()?;
         if !world.is_open() {
@@ -158,6 +230,7 @@ impl Rooms {
         }
         let mut pass = [0u8; 16];
         OsRng.fill_bytes(&mut pass);
+        let active = assist.status() == "active";
         let watch = world.clone();
         let rooms = self.clone();
         let worker = tokio::spawn(async move {
@@ -179,11 +252,13 @@ impl Rooms {
         });
         let room = Room {
             port: world.port,
-            host: Some((world, pass, invite(id, pass))),
+            host: Some((world, pass, invite(id, pass, active.then_some(secret)))),
+            legacy_code: active.then(|| invite(id, pass, None)),
+            assist,
             peers: vec![],
             worker: worker.abort_handle(),
         };
-        let info = room.info();
+        let info = room.info(endpoint);
         state.room = Some(room);
         Ok(info)
     }
@@ -193,15 +268,40 @@ impl Rooms {
         endpoint: &Endpoint,
         addr: EndpointAddr,
         pass: Pass,
+        secret: Option<Pass>,
+        network: Option<Network>,
+    ) -> AppResult<RoomInfo> {
+        tokio::select! {
+            biased;
+            _ = self.1.notified() => Err(AppError::param("已取消加入房间。")),
+            result = self.connect_game(endpoint, addr, pass, secret, network) => result,
+        }
+    }
+
+    async fn connect_game(
+        &self,
+        endpoint: &Endpoint,
+        addr: EndpointAddr,
+        pass: Pass,
+        secret: Option<Pass>,
+        network: Option<Network>,
     ) -> AppResult<RoomInfo> {
         self.0.lock().await.available()?;
         if endpoint.id() == addr.id {
             return Err(AppError::param("这是本机创建的房间，请把邀请码发给朋友。"));
         }
-        let conn = timeout(Duration::from_secs(14), endpoint.connect(addr, ALPN))
-            .await
-            .map_err(|_| AppError::api("连接房主超时，请检查网络并确认房主在线。"))?
-            .map_err(|_| AppError::api("无法连接房主，请确认房间仍开放且双方网络可用。"))?;
+        let assist = match (secret, network) {
+            (_, None) => Assist::Off("disabled"),
+            (None, _) => Assist::Off("standard"),
+            (Some(key), Some(network)) => Assist::start(key, None, network).await,
+        };
+        let conn = routes::connect(
+            endpoint,
+            addr,
+            assist.forward(),
+            matches!(network, Some(Network::Public)),
+        )
+        .await?;
         let auth = async {
             let (mut tx, mut rx) = conn.open_bi().await.map_err(io::Error::other)?;
             tx.write_all(&pass).await.map_err(io::Error::other)?;
@@ -235,11 +335,13 @@ impl Rooms {
         });
         let room = Room {
             host: None,
+            legacy_code: None,
+            assist,
             port,
             peers: vec![conn],
             worker: worker.abort_handle(),
         };
-        let info = room.info();
+        let info = room.info(endpoint);
         state.room = Some(room);
         Ok(info)
     }
@@ -363,26 +465,40 @@ async fn node() -> AppResult<(Endpoint, Rooms)> {
 }
 
 #[tauri::command]
-pub async fn create_game_room(port: u16) -> ApiResp<RoomInfo> {
+pub async fn create_game_room(port: u16, assist: Option<bool>) -> ApiResp<RoomInfo> {
     to_resp(
         async {
             let world = World::select(port).await?;
             let (endpoint, rooms) = node().await?;
             // 只在生成邀请码前等待节点发布地址。停止和退出不受这个等待影响。
             let _ = timeout(TIMEOUT, endpoint.online()).await;
-            rooms.host(endpoint.id(), world).await
+            rooms
+                .host(
+                    &endpoint,
+                    world,
+                    assist.unwrap_or(false).then_some(Network::Public),
+                )
+                .await
         }
         .await,
     )
 }
 
 #[tauri::command]
-pub async fn join_game_room(code: String) -> ApiResp<RoomInfo> {
+pub async fn join_game_room(code: String, assist: Option<bool>) -> ApiResp<RoomInfo> {
     to_resp(
         async {
-            let (id, pass) = decode(&code)?;
+            let (id, pass, secret) = decode(&code)?;
             let (endpoint, rooms) = node().await?;
-            rooms.join(&endpoint, id.into(), pass).await
+            rooms
+                .join(
+                    &endpoint,
+                    id.into(),
+                    pass,
+                    secret,
+                    assist.unwrap_or(false).then_some(Network::Public),
+                )
+                .await
         }
         .await,
     )
@@ -391,6 +507,7 @@ pub async fn join_game_room(code: String) -> ApiResp<RoomInfo> {
 #[tauri::command]
 pub async fn leave_game_room() -> ApiResp<()> {
     if let Some(rt) = runtime().lock().await.as_ref() {
+        rt.rooms.1.notify_waiters();
         rt.rooms.0.lock().await.room = None;
     }
     ApiResp::ok(())
@@ -399,7 +516,15 @@ pub async fn leave_game_room() -> ApiResp<()> {
 #[tauri::command]
 pub async fn get_game_room() -> ApiResp<Option<RoomInfo>> {
     if let Some(rt) = runtime().lock().await.as_ref() {
-        return ApiResp::ok(rt.rooms.0.lock().await.room.as_ref().map(Room::info));
+        return ApiResp::ok(
+            rt.rooms
+                .0
+                .lock()
+                .await
+                .room
+                .as_ref()
+                .map(|r| r.info(&rt.endpoint)),
+        );
     }
     ApiResp::ok(None)
 }
