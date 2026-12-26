@@ -17,9 +17,13 @@ function readAsset(path, limit) {
 }
 
 function validate(raw) {
-  const { manifest: m, signature } = JSON.parse(raw.toString('utf8'));
-  if (!m || m.repository !== repo || typeof m.version !== 'string' ||
+  const signed = JSON.parse(raw.toString('utf8'));
+  const { manifest: m, signature } = signed;
+  // Match the launcher's deny_unknown_fields before publishing a new mirror.
+  if (Object.keys(signed).length !== 2 || !m || Object.keys(m).length !== 5 ||
+      m.repository !== repo || typeof m.version !== 'string' ||
       !/^(0|[1-9]\d{0,19})\.(0|[1-9]\d{0,19})\.(0|[1-9]\d{0,19})$/.test(m.version) ||
+      m.version.split('.').some(part => BigInt(part) > 0xffff_ffff_ffff_ffffn) ||
       typeof m.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(m.sha256) ||
       !Number.isSafeInteger(m.size) || m.size < 1 || m.size > maxBytes ||
       typeof m.notes !== 'string' || Buffer.byteLength(m.notes) > 16384 ||
