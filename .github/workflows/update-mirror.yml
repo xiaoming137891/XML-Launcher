@@ -1,0 +1,97 @@
+name: XML update mirror
+
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+  # A replacement asset on an existing release may not generate a release event.
+  schedule:
+    - cron: '23 3,15 * * *'
+
+permissions: {}
+
+concurrency:
+  group: xml-update-mirror
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'xiaoming137891/XML-Launcher' &&
+      (github.event_name != 'release' || (!github.event.release.draft && !github.event.release.prerelease))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.export.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/export-mirror.mjs
+            /src-tauri/update-public.key
+            /docs/mirror.html
+      - name: Verify the latest signed release
+        id: export
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          assets="$(mktemp -d)"
+          gh api "$api/latest" > "$assets/release.json"
+          tag="$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' "$assets/release.json")"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          get_asset() {
+            jq -er --arg name "$1" --argjson limit "$2" '
+              [.assets[] | select(.name == $name and .state == "uploaded" and
+                .size > 0 and .size <= $limit and .id > 0)] | select(length == 1) | .[0].id
+            ' "$assets/release.json"
+          }
+          manifest="$(get_asset XML-update.json 98304)"
+          exe="$(get_asset XML.exe 268435456)"
+          gh api -H 'Accept: application/octet-stream' "$api/assets/$manifest" > "$assets/XML-update.json"
+          [[ "v$(jq -er '.manifest.version' "$assets/XML-update.json")" == "$tag" ]]
+          site="https://xiaoming137891.github.io/XML-Launcher"
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]] &&
+             curl -fsS --max-time 20 --max-filesize 98304 "$site/XML-update.json" -o "$assets/live.json" &&
+             cmp -s "$assets/XML-update.json" "$assets/live.json" &&
+             [[ "$(curl -sSI --max-time 20 -o /dev/null -w '%{http_code}' "$site/$tag/XML.exe")" == 200 ]]; then
+            echo "Mirror already serves $tag."
+            exit 0
+          fi
+          gh api -H 'Accept: application/octet-stream' "$api/assets/$exe" > "$assets/XML.exe"
+          node scripts/export-mirror.mjs "$assets"
+          # Refuse a mixed snapshot if a release was replaced during verification.
+          gh api "$api/latest" | jq -e --arg tag "$tag" --argjson m "$manifest" --argjson e "$exe" '
+            .tag_name == $tag and ([.assets[].id] | contains([$m, $e]))'
+          mkdir -p "_site/$tag"
+          cp "发布包/mirror-$tag/XML-update.json" _site/
+          cp "发布包/mirror-$tag/$tag/XML.exe" "_site/$tag/"
+          cp docs/mirror.html _site/index.html
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: steps.export.outputs.publish == 'true'
+        with:
+          path: _site
+
+  deploy:
+    needs: verify
+    if: needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: Deploy verified update
+        id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
