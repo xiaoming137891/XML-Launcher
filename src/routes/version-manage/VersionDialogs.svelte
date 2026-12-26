@@ -47,7 +47,7 @@
     busy = true;
     try {
       const r = copying
-        ? await call<string>(CMD.copyVersion, {version:t.name,newName:name,includeSaves})
+        ? await call<string>(CMD.copyVersion, {version:t.name,newName:name,includeSaves: includeSaves && !t.profile?.shared_game_dir})
         : await call<string>(CMD.renameVersion, { oldName: t.name, newName: name });
       if (r.code === 200) {
         const renamed = r.data || name;
@@ -82,8 +82,12 @@
 
 <Modal open={renameTarget !== null} title={copying ? '复制版本' : '重命名版本'} width={450} onClose={() => { if (!busy) renameTarget = null; }}>
   {#if copying}
-    <p>复制 {renameTarget?.name} 的游戏文件、Mod、配置和启动选项。副本不包含日志、截图或更新备份。</p>
-    <label><input type="checkbox" bind:checked={includeSaves} disabled={busy}/> 同时复制存档</label>
+    {#if renameTarget?.profile?.shared_game_dir}
+      <p>为「{renameTarget.name}」创建独立副本，复制版本游戏文件和启动选项。共享目录里的 Mod、配置与存档保留在原处。</p>
+    {:else}
+      <p>复制 {renameTarget?.name} 的游戏文件、Mod、配置和启动选项。副本不包含日志、截图或更新备份。</p>
+      <label><input type="checkbox" bind:checked={includeSaves} disabled={busy}/> 同时复制存档</label>
+    {/if}
   {:else}
     <p>改名后会同步更新版本目录名，已安装的 Mod 与存档不受影响。</p>
   {/if}
@@ -96,7 +100,9 @@
 </Modal>
 
 <Confirm open={deleteTarget !== null} title="删除版本？"
-  description="将永久删除「{deleteTarget?.name}」的整个版本目录，包括 Mod、配置、存档与资源包。"
+  description={deleteTarget?.profile?.shared_game_dir
+    ? `将永久删除「${deleteTarget.name}」的版本目录及其中保留的独立数据。共享游戏目录里的 Mod、配置、存档与资源包会保留。`
+    : `将永久删除「${deleteTarget?.name}」的版本目录，包括其 Mod、配置、存档与资源包。`}
   confirmLabel="删除版本" disabled={busy}
   onCancel={() => (deleteTarget = null)} onConfirm={doDelete} />
 

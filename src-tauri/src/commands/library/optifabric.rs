@@ -1,5 +1,5 @@
 //! Keep the user's OptiFine installer intact. Only OptiFabric comes from CurseForge.
-use super::{copy_new, download, mod_file, version, writable, Pending};
+use super::{copy_new, download, mod_file, runtime_folder, version, writable_folder, Pending};
 use crate::error::{to_resp, ApiResp, AppError, AppResult};
 use crate::models::ProjectVersion;
 use crate::util;
@@ -80,7 +80,7 @@ pub async fn install_optifabric(
 ) -> ApiResp<Vec<String>> {
     let result = async {
         let _lock = version::INSTALL_LOCK.lock().await;
-        let root = writable(&version)?;
+        let mods = writable_folder(&version, "mods")?;
         let current = version::local_versions()?
             .into_iter()
             .find(|v| v.name == version && v.loader == "fabric")
@@ -120,7 +120,10 @@ pub async fn install_optifabric(
             return Err(AppError::api("OptiFabric 校验失败，请重试"));
         }
         names.push(bridge.filename);
-        publish(&stage.0, &root.join("mods"), &names)?;
+        if runtime_folder(&version, "mods")? != mods {
+            return Err(AppError::param("Mod 目录已变更，请重试"));
+        }
+        publish(&stage.0, &mods, &names)?;
         Ok(names)
     }
     .await;

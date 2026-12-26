@@ -564,6 +564,10 @@ pub async fn migrate_loader(
         if !manifest::version_id(&original.game_version) {
             return Err(AppError::param("无法识别原版游戏版本"));
         }
+        let shared = super::profile::read(&version).shared_game_dir;
+        if shared && (mods || worlds) {
+            return Err(AppError::param("共用目录中的 Mod 和存档不能随加载器副本复制"));
+        }
         if mods && (loader != original.loader || loader == "vanilla") {
             return Err(AppError::param("跨加载器时请在新版本中重新选择兼容的 Mod"));
         }
@@ -571,10 +575,19 @@ pub async fn migrate_loader(
         let folder = tmp.0.join("data");
         let dest = folder.clone();
         notify(&app, "modpack", "正在复制所选游戏内容");
-        tokio::task::spawn_blocking(move || copy_for_loader(&dir, &dest, mods, worlds))
+        tokio::task::spawn_blocking(move || {
+            if shared {
+                util::ensure_dir(&dest)
+            } else {
+                copy_for_loader(&dir, &dest, mods, worlds)
+            }
+        })
             .await
             .map_err(|e| AppError::inner(e.to_string()))??;
         super::library::writable(&version)?;
+        if super::profile::read(&version).shared_game_dir != shared {
+            return Err(AppError::param("游戏目录已变更，请重新选择副本内容"));
+        }
         let pack = Manifest {
             title: name,
             mc: original.game_version,

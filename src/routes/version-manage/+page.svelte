@@ -92,10 +92,9 @@
   }
 
   async function openDir(v: LocalVersion, kind: 'root' | 'mods') {
-    const r = await call(
-      kind === 'root' ? CMD.openVersionDir : CMD.openModsDir,
-      { version: v.name }
-    );
+    const r = kind === 'root' && v.game_dir
+      ? await call(CMD.openPath, { path: v.game_dir })
+      : await call(kind === 'root' ? CMD.openVersionDir : CMD.openModsDir, { version: v.name });
     if (r.code !== 200) hint('error', r.msg);
   }
 
@@ -113,31 +112,23 @@
     goto('/');
     hint('info', `已选择 ${v.name}，点击启动游戏`);
   }
-</script>
 
-{#snippet versionActions(v: LocalVersion)}
-  <button class="btn-icon" title={v.profile?.hidden ? '恢复显示并返回启动页' : '选择并返回启动页'} aria-label={v.profile?.hidden ? '恢复显示并返回启动页' : '选择并返回启动页'} onclick={() => play(v)} disabled={v.installing}>
-    <NavIcon name="launch" size={14} />
-  </button>
-  <button class="btn-icon" title="重命名" aria-label="重命名" onclick={() => dialogs.rename(v)} disabled={v.installing || v.name === runningName}>
-    <NavIcon name="edit" size={14} />
-  </button>
-  <button class="btn-icon" title="Mod 管理" aria-label="Mod 管理" onclick={() => openMods(v)}>
-    <NavIcon name="mod" size={15} />
-  </button>
-  <button class="btn-icon" title="打开版本目录" aria-label="打开版本目录" onclick={() => openDir(v, 'root')}>
-    <NavIcon name="folder" size={15} />
-  </button>
-  <button class="btn-icon" title="版本设置" aria-label="版本设置" onclick={async () => {
-    await selectVersion(v.name);
-    goto('/version-setup');
-  }}>
-    <NavIcon name="settings" size={16} />
-  </button>
-  <button class="btn-icon remove" title="删除版本" aria-label="删除版本" onclick={() => dialogs.remove(v)} disabled={v.installing || v.name === runningName}>
-    <NavIcon name="delete" size={14} />
-  </button>
-{/snippet}
+  function versionActions(v: LocalVersion) {
+    const locked = v.installing || v.name === runningName;
+    return [
+      { id: 'play', icon: 'launch', label: v.profile?.hidden ? '恢复显示并返回启动页' : '选择并返回启动页',
+        disabled: v.installing, run: () => play(v) },
+      { id: 'rename', icon: 'edit', label: '重命名', disabled: locked, run: () => dialogs.rename(v) },
+      { id: 'mods', icon: 'mod', label: 'Mod 管理', run: () => openMods(v) },
+      { id: 'folder', icon: 'folder', label: '打开游戏文件夹', title: v.game_dir, run: () => openDir(v, 'root') },
+      { id: 'setup', icon: 'settings', label: '版本设置', run: async () => {
+        await selectVersion(v.name);
+        await goto('/version-setup');
+      }},
+      { id: 'remove', icon: 'delete', label: '删除版本', danger: true, disabled: locked, run: () => dialogs.remove(v) }
+    ];
+  }
+</script>
 
 <div class="pcl-split">
   <aside aria-label="版本管理" class="pcl-sidebar folders" use:arrowFocus={'vertical'}>
@@ -197,7 +188,7 @@
         onSelect={(v) => selectVersion(v.name)}
         onLaunch={play}
         onChangeIcon={(v) => dialogs.chooseIcon(v)}
-        actions={versionActions}
+        tools={versionActions}
       />
     {/if}
   </section>
@@ -206,6 +197,9 @@
 <VersionDialogs bind:this={dialogs} />
 <!-- Mod 管理 -->
 <Modal open={modTarget !== null} title={`${modTarget?.name ?? ''} · Mod 管理`} width={620} onClose={() => (modTarget = null)}>
+  {#if modTarget?.profile?.shared_game_dir}
+    <p>此目录由使用共享模式的版本共同使用。这里的 Mod 改动也会影响这些版本。</p>
+  {/if}
   {#if modsLoading}
     <Loading text="读取 mods 目录…" inline={false} />
   {:else if mods.length === 0}
@@ -259,7 +253,7 @@
   .search { display: flex; position: relative; align-items: center; margin: 10px var(--space-sm); color: var(--text-dim); }
   .search :global(svg) { position: absolute; left: 10px; pointer-events: none; }
   .search input { width: 100%; padding-left: 29px; font-size: var(--fs-caption); }
-  .remove:hover:not(:disabled) { color: var(--err); }
+
   .centered { margin: auto; max-width: 100%; }
   .chip { font-variant-numeric: tabular-nums; font-size: var(--fs-caption); color: var(--text-dim); }
   .chip.bad { color: var(--err); }

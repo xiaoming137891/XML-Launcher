@@ -80,6 +80,7 @@
   async function exportPack() {
     if (exporting || !target || locked) return;
     const version = target.name;
+    const versionDirectory = target.version_dir;
     const options = { ...exportOptions };
     const config = includeConfig;
     const format = exportFormats[options.format];
@@ -87,10 +88,13 @@
     let id: ReturnType<typeof progressHint> | undefined;
     try {
       const filename = (options.name.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^\.+|[. ]+$/g, '') || '整合包') + '.' + format.extension;
-      const gameDir = await call<string>(CMD.getGameDir);
-      const defaultPath = gameDir.code === 200 && gameDir.data
-        ? await join(gameDir.data, 'versions', version, filename)
-        : filename;
+      let defaultPath = filename;
+      if (versionDirectory) {
+        defaultPath = await join(versionDirectory, filename);
+      } else {
+        const gameDir = await call<string>(CMD.getGameDir);
+        if (gameDir.code === 200 && gameDir.data) defaultPath = await join(gameDir.data, 'versions', version, filename);
+      }
       const path = await save({ title: '保存整合包', defaultPath, filters: [{ name: format.label, extensions: [format.extension] }] });
       if (!path) return;
       id = progressHint('正在导出 ' + version + '…');
@@ -189,6 +193,7 @@
   async function load() {
     const req = ++loadSeq;
     const version = targetName;
+    const runtime = target?.game_dir;
     const currentFolder = folder;
     mods = [];
     files = [];
@@ -203,12 +208,12 @@
     try {
       if (currentFolder === 'mods') {
         const r = await call<LocalMod[]>(CMD.listMods, { version });
-        if (req !== loadSeq) return;
+        if (req !== loadSeq || runtime !== target?.game_dir) return;
         if (r.code === 200 && r.data) mods = r.data;
         else hint('error', `读取 Mod 失败：${r.msg}`);
       } else {
         const r = await call<FolderEntry[]>(CMD.listFolderFiles, { version, folder: currentFolder });
-        if (req !== loadSeq) return;
+        if (req !== loadSeq || runtime !== target?.game_dir) return;
         if (r.code === 200 && r.data) files = r.data;
         else hint('error', `读取目录失败：${r.msg}`);
       }
@@ -348,6 +353,12 @@
     if (r.code !== 200) hint('error', r.msg);
   }
 
+  async function openRuntimeDir() {
+    if (!target?.game_dir) return;
+    const r = await call(CMD.openPath, { path: target.game_dir });
+    if (r.code !== 200) hint('error', r.msg);
+  }
+
   async function checkUpdates() {
     if (!targetName || !target) return;
     const versionName = targetName;
@@ -436,13 +447,16 @@
           <button class="btn btn-secondary" onclick={exportScript} disabled={locked || exporting}
             title="双击脚本，使用 XML 当前账号启动此版本。移动启动器或版本后需要重新导出">导出启动脚本</button>
           <button class="btn btn-secondary" onclick={openVersionDir}>版本文件夹</button>
+          {#if target.profile?.shared_game_dir && target.game_dir}
+            <button class="btn btn-secondary" onclick={openRuntimeDir}>共享游戏文件夹</button>
+          {/if}
           <button class="btn btn-secondary" onclick={() => openFolder('saves')}>存档文件夹</button>
           <button class="btn btn-secondary" onclick={() => openFolder('mods')}>Mod 文件夹</button>
           <button class="btn btn-secondary" onclick={() => openFolder('screenshots')}>截图文件夹</button>
         </div>
       </MyCard>
 
-      <WorldFiles version={targetName} disabled={locked} />
+      {#key target.game_dir}<WorldFiles version={targetName} disabled={locked} />{/key}
       <MyCard title="高级管理">
         <div class="buttons">
           {#key target.name}<LoaderCopy {target} disabled={!!locked || exporting} />{/key}
@@ -454,7 +468,7 @@
         </div>
       </MyCard>
     {:else if folder === 'schematics'}
-      <SchematicManager version={targetName} />
+      {#key target.game_dir}<SchematicManager version={targetName} runtime={target.game_dir} />{/key}
     {:else}
       {@const resource = resources[folder]}
       <div class="filter-line">
@@ -590,6 +604,9 @@
     </select></label>
   </div>
   <p>保存时可修改文件名和路径。导入后由启动器下载游戏本体。</p>
+  {#if target?.profile?.shared_game_dir}
+    <p>此实例使用共享游戏目录，将从共享目录读取所选内容。</p>
+  {/if}
   <div class="export-fields">
     {#each exportSections as [key,label]}
       <label class="config-choice"><input type="checkbox" bind:checked={exportOptions[key]}/>{label}</label>

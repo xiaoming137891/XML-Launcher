@@ -66,6 +66,19 @@ pub(super) fn is_active() -> bool {
     active().is_some()
 }
 
+/// Keep a new launch from reading a profile while its data directory changes.
+pub(in crate::commands) fn with_version_status<T>(
+    version: &str,
+    work: impl FnOnce(bool) -> T,
+) -> T {
+    let slot = active();
+    let preparing = slot.as_ref().is_some_and(|attempt| {
+        let progress = attempt.state();
+        progress.version.to_lowercase() == version.to_lowercase()
+    });
+    work(preparing)
+}
+
 pub(super) fn snapshot() -> Option<Progress> {
     let attempt = active().clone()?;
     let progress = attempt.state().clone();

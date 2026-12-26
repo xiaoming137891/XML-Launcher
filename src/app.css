@@ -67,6 +67,7 @@
   --title-hover: var(--pcl-hover);
   --title-press: var(--pcl-active);
   --content-solid: var(--card);
+  --tool-glass: color-mix(in srgb, var(--content-solid) 85%, var(--primary));
   --lens: var(--content-solid);
   --lens-active: color-mix(in srgb, var(--primary) 9%, var(--lens));
   --track-bg: color-mix(in srgb, var(--text) 8%, transparent);
@@ -84,7 +85,7 @@
 }
 html[data-density="compact"] { --row-height: 44px; --panel-pad: 12px; --section-gap: 10px; }
 html[data-density="comfortable"] { --row-height: 60px; --panel-pad: 20px; --section-gap: 18px; }
-html[data-liquid-glass="true"] { --title-h: max(78px, calc(var(--fs-body) * 2 + 22px)); }
+html[data-liquid-glass="true"]:has(.titlebar > .glass-nav) { --title-h: max(78px, calc(var(--fs-body) * 2 + 22px)); }
 @supports (animation-timing-function: linear(0, 1)) {
   /* Sample the same critically damped step as springUI in lib/motion.ts. */
   :root { --spring-ui: linear(0, 0.0407, 0.1331, 0.2464, 0.3627, 0.472, 0.5697, 0.6541, 0.7253, 0.7842, 0.8323, 0.8712, 0.9023, 0.927, 0.9465, 0.9618, 0.9737, 0.983, 0.9902, 0.9957, 1); }

@@ -1,14 +1,10 @@
-<script module lang="ts">
-  /** 跨预览实例共享的 Three 贴图缓存（同一贴图只解码一次）。 */
-  const sharedTextures = new Map<string, Promise<any>>();
-</script>
-
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import {
     DragTrack, clamp, inverseRubberBand, project, rubberBand, spring, RELEASE_MS, UI_MS
   } from '$lib/gesture';
   import { buildBlockModel } from '$lib/schematic-model';
+  import { createPreviewTextures } from '$lib/schematic-preview-textures';
   import type { BlockTextureSet, SchematicPreview } from '$lib/types';
   import {
     baseBlockId,
@@ -24,6 +20,7 @@
   interface Props {
     data?: SchematicPreview | null;
     version?: string;
+    runtime?: string;
     wireframe?: boolean;
     highlightSelection?: boolean;
     autoOrbit?: boolean;
@@ -36,6 +33,7 @@
   let {
     data = null,
     version = '',
+    runtime = '',
     wireframe = false,
     highlightSelection = true,
     autoOrbit = false,
@@ -90,6 +88,7 @@
   let disposed = false;
   let buildGen = 0;
   let lastData: SchematicPreview | null = null;
+  let previewTextures: ReturnType<typeof createPreviewTextures> | null = null;
 
   let groups: TypeGroup[] = [];
   let meshList: any[] = [];
@@ -658,6 +657,8 @@
       for (const geo of group.geometry) geo.dispose?.();
       for (const mat of group.materials) mat.dispose?.();
     }
+    previewTextures?.dispose();
+    previewTextures = null;
     groups = [];
     meshList = [];
     allMaterials = [];
@@ -672,43 +673,6 @@
 
   function nextFrame(): Promise<void> {
     return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-  }
-
-  function loadThreeTexture(T: ThreeModule, url: string): Promise<any> {
-    const hit = sharedTextures.get(url);
-    if (hit) return hit;
-    const p = new Promise<any>((resolve) => {
-      const loader = new T.TextureLoader();
-      loader.load(
-        url,
-        (tex) => {
-          tex.colorSpace = T.SRGBColorSpace;
-          tex.magFilter = T.NearestFilter;
-          tex.minFilter = T.NearestMipmapLinearFilter;
-          tex.generateMipmaps = true;
-          // 流水、岩浆等动画图集沿纵向排列。静态预览仅取第一帧。
-          const { width, height } = tex.image;
-          if (height > width && height % width === 0) {
-            tex.repeat.y = width / height;
-            tex.offset.y = 1 - tex.repeat.y;
-          }
-          tex.wrapS = T.ClampToEdgeWrapping;
-          tex.wrapT = T.ClampToEdgeWrapping;
-          tex.needsUpdate = true;
-          resolve(tex);
-        },
-        undefined,
-        () => {
-          const data = new Uint8Array([255, 47, 160, 255]);
-          const tex = new T.DataTexture(data, 1, 1, T.RGBAFormat);
-          tex.needsUpdate = true;
-          resolve(tex);
-        }
-      );
-    });
-    if (sharedTextures.size >= 1024) sharedTextures.clear();
-    sharedTextures.set(url, p);
-    return p;
   }
 
   function materialFlags(id: string) {
@@ -943,7 +907,7 @@
       // 异步加载当前版本原版/资源包贴图；失败只标记缺失，不中断预览
       textureLoading = true;
       const ids = Array.from(new Set(outPids), (pid) => d.palette[pid]).filter(Boolean);
-      const textureSets = await loadBlockTextures(version, ids);
+      const textureSets = await loadBlockTextures(version, ids, runtime);
       if (gen !== buildGen || disposed) return;
       textureLoading = false;
       const missingCount = ids.filter((id) => textureSets.get(id)?.missing !== false).length;
@@ -961,12 +925,8 @@
           for (const image of set.images) urls.add(textureUrlFromBase64(image));
         }
       }
-      const textureMap = new Map<string, any>();
-      await Promise.all(
-        [...urls].map(async (url) => {
-          textureMap.set(url, await loadThreeTexture(T, url));
-        })
-      );
+      const textures = previewTextures = createPreviewTextures(T);
+      await textures.load(urls);
       if (gen !== buildGen || disposed) return;
 
       const byPid = new Map<number, number[]>();
@@ -1004,7 +964,7 @@
           const url = image ? textureUrlFromBase64(image) : missingTextureUrl();
           return new T.MeshLambertMaterial({
             ...flags,
-            map: textureMap.get(url),
+            map: textures.get(url),
             vertexColors: !!model,
             side: !model && shape === 'cross' ? T.DoubleSide : T.FrontSide,
             wireframe
@@ -1116,6 +1076,7 @@
       applyLayer(layerMode, layerIndex);
     } catch (e) {
       if (gen === buildGen) {
+        clearModel();
         failed = e instanceof Error ? e.message : String(e);
         building = false;
         textureLoading = false;

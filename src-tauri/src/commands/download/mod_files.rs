@@ -81,7 +81,7 @@ pub fn get_mod_save_directory(target: Option<String>) -> ApiResp<String> {
     to_resp((|| {
         let dir = if let Some(name) = target {
             let instance = installed_instance(&name)?;
-            util::version_dir(&instance.name).join("mods")
+            crate::commands::library::runtime_folder(&instance.name, "mods")?
         } else {
             dirs::download_dir().ok_or_else(|| AppError::param("找不到系统下载目录"))?
         };

@@ -22,8 +22,9 @@
 
   interface Props {
     version: string;
+    runtime?: string;
   }
-  let { version }: Props = $props();
+  let { version, runtime }: Props = $props();
 
   const gpuPreference = $derived($settings?.gpu_preference || 'auto');
 
@@ -646,6 +647,7 @@
           showHelpers={showHelpers}
           gpuPreference={gpuPreference}
           version={version}
+          {runtime}
         />
         {#if blockListOpen}
           <div id="material-list" class="material-list floating-surface" transition:surface={'materials'}

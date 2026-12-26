@@ -1,9 +1,8 @@
 use super::manifest::version_id;
 use super::new_output;
-use crate::commands::version;
+use crate::commands::{launch, profile, version};
 use crate::error::{to_resp, ApiResp, AppError, AppResult};
 use crate::models::LocalVersion;
-use crate::util;
 use serde_json::json;
 use std::fs::{self, File};
 use std::io::Write;
@@ -223,12 +222,6 @@ fn export(
     if revision.is_empty() || revision.len() > 128 || revision.chars().any(char::is_control) {
         return Err(AppError::param("请输入整合包版本号，例如 1.0.0"));
     }
-    if options.worlds
-        && (super::super::launch::running_version().eq_ignore_ascii_case(&version_name)
-            || super::super::launch::is_launching())
-    {
-        return Err(AppError::param("请先退出游戏再导出存档"));
-    }
     let extension = options.format.extension();
     let path = if let Some(path) = path {
         Path::new(&path).to_path_buf()
@@ -244,7 +237,17 @@ fn export(
     if !valid_path || !valid_extension || !valid_name {
         return Err(AppError::param(format!("请选择有效的 .{extension} 文件路径")));
     }
-    let root = util::version_dir(&v.name);
+    let root = profile::instance_game_dir(&v.name);
+    if options.worlds {
+        let running = launch::running_version();
+        let uses_same_directory = !running.is_empty() && (
+            running.eq_ignore_ascii_case(&version_name)
+                || profile::instance_game_dir(&running) == root
+        );
+        if launch::is_launching() || uses_same_directory {
+            return Err(AppError::param("请先退出正在使用此游戏目录的实例，再导出存档"));
+        }
+    }
     write_archive(&path, &root, &v, &name, revision, config, &options)?;
     Ok(path.to_string_lossy().into_owned())
 }
@@ -272,7 +275,7 @@ fn write_archive(
         if options.game_options {
             for filename in ["options.txt", "optionsof.txt", "optionsshaders.txt"] {
                 let file = root.join(filename);
-                if file.is_file() && !file.is_symlink() {
+                if file.symlink_metadata().is_ok_and(|meta| meta.is_file() && !is_link(&meta)) {
                     zip.start_file(format!("{prefix}/{filename}"), opts)?;
                     std::io::copy(&mut File::open(file)?, &mut zip)?;
                 }
@@ -291,12 +294,18 @@ fn write_archive(
                 continue;
             }
             let sub = root.join(folder);
-            if !sub.is_dir() || sub.is_symlink() {
+            if !sub.symlink_metadata().is_ok_and(|meta| meta.is_dir() && !is_link(&meta)) {
                 continue;
             }
             for entry in WalkDir::new(sub)
                 .follow_links(false)
                 .follow_root_links(false)
+                .into_iter()
+                .filter_entry(|entry| {
+                    // On Windows, directory junctions also need to be excluded.
+                    !entry.file_type().is_dir()
+                        || !entry.metadata().is_ok_and(|metadata| is_link(&metadata))
+                })
             {
                 let entry = entry.map_err(|e| AppError::inner(e.to_string()))?;
                 if !entry.file_type().is_file() {
@@ -311,7 +320,11 @@ fn write_archive(
                 if !allowed(&rel, config, options) {
                     continue;
                 }
-                let size = entry.metadata().map_err(|e| AppError::inner(e.to_string()))?.len();
+                let meta = entry.metadata().map_err(|e| AppError::inner(e.to_string()))?;
+                if is_link(&meta) {
+                    continue;
+                }
+                let size = meta.len();
                 let stored = opts.compression_method(CompressionMethod::Stored).large_file(size >= u32::MAX.into());
                 zip.start_file(format!("{prefix}/{rel}"), stored)?;
                 std::io::copy(&mut File::open(entry.path())?, &mut zip)?;
@@ -322,6 +335,18 @@ fn write_archive(
     })();
     let _ = fs::remove_file(&staged);
     result
+}
+
+fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    meta.is_symlink()
 }
 
 fn commit_archive(staged: &Path, path: &Path) -> AppResult<()> {
@@ -372,7 +397,8 @@ mod tests {
         let directory = std::env::temp_dir().join(format!("xml-export-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&directory).unwrap();
         let work = super::super::Scratch(directory);
-        let instance = work.0.join("instance");
+        let instance = work.0.join("shared-game");
+        let version_directory = instance.join("versions").join("Source");
         for (file, content) in [
             ("mods/sample.jar", "mod"),
             ("resourcepacks/example.zip", "resources"),
@@ -381,13 +407,20 @@ mod tests {
             ("schematics/build.litematic", "structure"),
             ("options.txt", "options"),
             ("logs/latest.log", "private"),
+            ("libraries/global.jar", "runtime library"),
+            ("assets/objects/sound.dat", "runtime asset"),
+            ("versions/Source/mods/isolated.jar", "other runtime"),
+            ("versions/Source/Source.json", "version metadata"),
         ] {
             let file = instance.join(file);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, content).unwrap();
         }
         let version = LocalVersion {
-            profile: Default::default(),
+            profile: profile::Profile { shared_game_dir: true, ..Default::default() },
+            game_dir: instance.to_string_lossy().into_owned(),
+            version_dir: version_directory.to_string_lossy().into_owned(),
+            root_dir: instance.to_string_lossy().into_owned(),
             name: "Source".into(),
             id: "source".into(),
             game_version: "1.21.1".into(),
@@ -415,7 +448,8 @@ mod tests {
                 game_options: true,
                 ..Default::default()
             };
-            write_archive(&output, &instance, &version, "整合包名称", "1.0.0", false, &options).unwrap();
+            let content = version.profile.game_dir(&instance, &version_directory);
+            write_archive(&output, content, &version, "整合包名称", "1.0.0", false, &options).unwrap();
             assert!(write_archive(&output, &instance, &version, "同名文件", "1.0.0", false, &options).is_err());
             let unpacked = work.0.join(format!("unpacked-{index}"));
             let loaded = super::super::unpack(&output, &unpacked, false).unwrap();
@@ -431,6 +465,10 @@ mod tests {
             assert!(data.join("schematics/build.litematic").is_file());
             assert!(data.join("options.txt").is_file());
             assert!(!data.join("logs/latest.log").exists());
+            assert!(!data.join("libraries").exists());
+            assert!(!data.join("assets").exists());
+            assert!(!data.join("versions").exists());
+            assert!(!data.join("mods/isolated.jar").exists());
             assert!(!data.join("resourcepacks").join(output.file_name().unwrap()).exists());
             fs::remove_file(output).unwrap();
         }

@@ -98,10 +98,6 @@ pub struct SchematicPreview {
     pub warning: String,
 }
 
-fn schematics_root(version: &str) -> PathBuf {
-    util::version_dir(version).join("schematics")
-}
-
 fn normalize_format(ext: &str) -> String {
     let lower = ext.to_ascii_lowercase();
     if SUPPORTED.contains(&lower.as_str()) {
@@ -118,8 +114,7 @@ fn format_from_path(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn schematic_path(version: &str, file: &str) -> AppResult<PathBuf> {
-    let root = schematics_root(version);
+fn schematic_path(root: &Path, file: &str) -> AppResult<PathBuf> {
     let rel = file.trim().replace('\\', "/");
     if rel.is_empty()
         || rel
@@ -136,9 +131,12 @@ fn schematic_path(version: &str, file: &str) -> AppResult<PathBuf> {
     if format.is_empty() {
         return Err(AppError::param("不支持的投影格式"));
     }
-    let target = util::safe_join(&root, &rel).ok_or_else(|| AppError::param("非法投影文件路径"))?;
+    let target = util::safe_join(root, &rel).ok_or_else(|| AppError::param("非法投影文件路径"))?;
     if !target.is_file() {
         return Err(AppError::param("投影文件不存在"));
+    }
+    if !target.canonicalize()?.starts_with(root.canonicalize()?) {
+        return Err(AppError::param("投影位于游戏目录之外"));
     }
     Ok(target)
 }
@@ -152,7 +150,7 @@ pub fn scan_schematics(version: String) -> ApiResp<Vec<SchematicEntry>> {
         if version.trim().is_empty() {
             return Err(AppError::param("请先选择一个游戏版本"));
         }
-        let root = schematics_root(&version);
+        let root = super::library::runtime_folder(&version, "schematics")?;
         let mut out = Vec::new();
         if !root.is_dir() {
             return Ok(out);
@@ -231,7 +229,8 @@ fn sanitize_file_stem(input: &str) -> AppResult<String> {
 #[tauri::command]
 pub fn rename_schematic(version: String, file: String, new_name: String) -> ApiResp<String> {
     let r = (|| -> AppResult<String> {
-        let old = schematic_path(&version, &file)?;
+        let root = super::library::writable_folder(&version, "schematics")?;
+        let old = schematic_path(&root, &file)?;
         let ext = old
             .extension()
             .and_then(|e| e.to_str())
@@ -250,7 +249,6 @@ pub fn rename_schematic(version: String, file: String, new_name: String) -> ApiR
         if stem.is_empty() {
             return Err(AppError::param("名称无效"));
         }
-        let root = schematics_root(&version);
         let parent = old.parent().unwrap_or(root.as_path());
         let new_path = parent.join(format!("{}.{}", stem, ext));
         if new_path == old {
@@ -271,7 +269,8 @@ pub fn rename_schematic(version: String, file: String, new_name: String) -> ApiR
 #[tauri::command]
 pub fn delete_schematic(version: String, file: String) -> ApiResp<()> {
     let r = (|| -> AppResult<()> {
-        let path = schematic_path(&version, &file)?;
+        let root = super::library::writable_folder(&version, "schematics")?;
+        let path = schematic_path(&root, &file)?;
         fs::remove_file(path)?;
         Ok(())
     })();
@@ -281,7 +280,8 @@ pub fn delete_schematic(version: String, file: String) -> ApiResp<()> {
 #[tauri::command]
 pub fn open_schematic(version: String, file: String) -> ApiResp<()> {
     let r = (|| -> AppResult<()> {
-        let path = schematic_path(&version, &file)?;
+        let root = super::library::runtime_folder(&version, "schematics")?;
+        let path = schematic_path(&root, &file)?;
         #[cfg(target_os = "windows")]
         {
             use std::os::windows::process::CommandExt;
@@ -1742,7 +1742,9 @@ fn parse_schematic_file(path: &Path) -> AppResult<SchematicPreview> {
 /// 解析投影并返回预览数据。解析在工作线程中执行，避免阻塞 UI。
 #[tauri::command]
 pub async fn read_schematic_preview(version: String, file: String) -> ApiResp<SchematicPreview> {
-    let path = match schematic_path(&version, &file) {
+    let path = match super::library::runtime_folder(&version, "schematics")
+        .and_then(|root| schematic_path(&root, &file))
+    {
         Ok(p) => p,
         Err(e) => return ApiResp::err(e.code, e.msg),
     };

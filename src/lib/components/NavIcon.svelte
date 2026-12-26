@@ -1,11 +1,8 @@
 <script lang="ts">
-  import { paths } from '$lib/pcl-icons';
+  import { resolveIcon } from '$lib/pcl-icons';
 
   let { name, size = 18 }: { name: string; size?: number } = $props();
-  const aliases: Record<string, string> = {
-    image: 'resourcepack', pack: 'modpack', package: 'modpack', blocks: 'more', update: 'refresh'
-  };
-  const icon = $derived(paths[aliases[name] ?? name]);
+  const icon = $derived(resolveIcon(name));
 </script>
 
 {#if icon}

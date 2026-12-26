@@ -1,23 +1,26 @@
-import { loadCapeToCanvas, loadImage, loadSkinToCanvas } from 'skinview-utils';
+import { loadCapeToCanvas, loadImage } from 'skinview-utils';
 import {
   AmbientLight, CanvasTexture, DirectionalLight, Group, Mesh, NearestFilter,
   PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer,
   type BufferGeometry, type Material
 } from 'three';
 import { PlayerObject } from './vendor/skinview3d/model';
+import { detectSkinModel, normalizeSkin, type SkinModel, type SkinModelChoice } from './skin-pixels';
 
-export type SkinModel = 'classic' | 'slim';
+export type SkinVoxelStatus = 'loading' | 'shown' | 'empty' | 'unavailable';
 
 export interface SkinAppearance {
   skin: string;
   cape?: string;
-  model: SkinModel;
+  model: SkinModelChoice;
+  preserveOuter?: boolean;
 }
 
 interface SceneOptions {
   distance: number;
   pixelRatio: number;
   capture?: boolean;
+  onVoxelStatus?(status: SkinVoxelStatus | null): void;
 }
 
 function makeTexture() {
@@ -29,7 +32,7 @@ function makeTexture() {
   return texture;
 }
 
-export function createSkinScene({ distance, pixelRatio, capture = false }: SceneOptions) {
+export function createSkinScene({ distance, pixelRatio, capture = false, onVoxelStatus }: SceneOptions) {
   const renderer = new WebGLRenderer({
     alpha: true,
     antialias: true,
@@ -63,21 +66,86 @@ export function createSkinScene({ distance, pixelRatio, capture = false }: Scene
   player.skin.map = skinTexture;
   player.cape.map = capeTexture;
   let disposed = false;
+  let sourceSkin: { url: string; image: HTMLImageElement } | undefined;
+  let sourceCape = '';
+  let preserved = false;
+  let inferred: SkinModel | undefined;
+  let voxelEnabled = false;
+  let loadId = 0;
+  let voxelizer: typeof import('./skin-voxels') | undefined;
+  let voxelLayer: ReturnType<typeof import('./skin-voxels').addSkinVoxels> = null;
 
-  async function setAppearance({ skin, cape, model }: SkinAppearance, signal: AbortSignal) {
+  function removeVoxels() {
+    voxelLayer?.dispose();
+    voxelLayer = null;
+  }
+
+  function refreshVoxels() {
+    removeVoxels();
+    if (!voxelEnabled || !voxelizer || !sourceSkin) return;
+    try {
+      voxelLayer = voxelizer.addSkinVoxels(player.skin, skinTexture.image);
+      onVoxelStatus?.(voxelLayer ? 'shown' : 'empty');
+    } catch {
+      onVoxelStatus?.('unavailable');
+    }
+  }
+
+  function setVoxelized(enabled: boolean) {
+    if (disposed || voxelEnabled === enabled) return;
+    voxelEnabled = enabled;
+    const request = ++loadId;
+    if (!enabled) {
+      removeVoxels();
+      onVoxelStatus?.(null);
+      return;
+    }
+    onVoxelStatus?.('loading');
+    if (voxelizer) {
+      refreshVoxels();
+      return;
+    }
+    void import('./skin-voxels').then(module => {
+      if (disposed || request !== loadId) return;
+      voxelizer = module;
+      refreshVoxels();
+    }).catch(() => {
+      if (!disposed && request === loadId) onVoxelStatus?.('unavailable');
+    });
+  }
+
+  async function setAppearance({ skin, cape = '', model, preserveOuter = false }: SkinAppearance, signal: AbortSignal) {
     const [skinImage, capeImage] = await Promise.all([
-      loadImage(skin),
-      cape ? loadImage(cape) : null
+      sourceSkin?.url === skin ? sourceSkin.image : loadImage(skin),
+      cape && cape !== sourceCape ? loadImage(cape) : null
     ]);
     if (disposed || signal.aborted) return;
-    loadSkinToCanvas(skinTexture.image, skinImage);
-    if (capeImage) loadCapeToCanvas(capeTexture.image, capeImage);
-    skinTexture.needsUpdate = true;
-    if (capeImage) capeTexture.needsUpdate = true;
-    const modelType = model === 'slim' ? 'slim' : 'default';
+    const changed = sourceSkin?.url !== skin || preserveOuter !== preserved;
+    if (changed) {
+      normalizeSkin(skinTexture.image, skinImage, preserveOuter);
+      skinTexture.needsUpdate = true;
+      sourceSkin = { url: skin, image: skinImage };
+      preserved = preserveOuter;
+      inferred = undefined;
+    }
+    if (capeImage) {
+      loadCapeToCanvas(capeTexture.image, capeImage);
+      capeTexture.needsUpdate = true;
+    }
+    if (!cape && sourceCape) {
+      capeTexture.image.width = capeTexture.image.height = 0;
+      // Disposing this reusable Texture releases the GPU upload until a cape is set again.
+      capeTexture.dispose();
+    }
+    sourceCape = cape;
+    const resolved = model === 'auto' ? inferred ??= detectSkinModel(skinTexture.image, skinImage.height) : model;
+    const modelType = resolved === 'slim' ? 'slim' : 'default';
+    const changedModel = player.skin.modelType !== modelType;
     if (player.skin.modelType !== modelType) player.skin.modelType = modelType;
     player.skin.visible = true;
-    player.backEquipment = capeImage ? 'cape' : null;
+    player.backEquipment = cape ? 'cape' : null;
+    if (changed || changedModel) refreshVoxels();
+    return resolved;
   }
 
   return {
@@ -90,12 +158,15 @@ export function createSkinScene({ distance, pixelRatio, capture = false }: Scene
       camera.updateProjectionMatrix();
     },
     setAppearance,
+    setVoxelized,
     draw() {
       if (!disposed) renderer.render(scene, camera);
     },
     dispose() {
       if (disposed) return;
       disposed = true;
+      sourceSkin = undefined;
+      removeVoxels();
       const geometries = new Set<BufferGeometry>();
       const materials = new Set<Material>();
       player.traverse(object => {
@@ -108,6 +179,8 @@ export function createSkinScene({ distance, pixelRatio, capture = false }: Scene
       for (const material of materials) material.dispose();
       skinTexture.dispose();
       capeTexture.dispose();
+      skinTexture.image.width = skinTexture.image.height = 0;
+      capeTexture.image.width = capeTexture.image.height = 0;
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();

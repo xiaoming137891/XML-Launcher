@@ -11,18 +11,29 @@ use walkdir::WalkDir;
 
 pub mod optifabric;
 
-fn leaf(name: &str) -> bool {
+pub(super) fn leaf(name: &str) -> bool {
     !name.is_empty()
         && !name.ends_with(['.', ' '])
         && !name.contains(['/', '\\', ':'])
         && !name.chars().any(char::is_control)
 }
 
-pub(super) fn writable(name: &str) -> AppResult<PathBuf> {
+pub(super) fn owned_version_dir(name: &str) -> AppResult<PathBuf> {
+    version::check_name(name)?;
     let dir = util::version_dir(name);
-    if !leaf(name) || !dir.join(format!("{name}.json")).is_file() {
+    let parent = dir.parent().ok_or_else(|| AppError::param("版本目录无效"))?;
+    let metadata = dir.join(format!("{name}.json"));
+    if !dir.symlink_metadata().is_ok_and(|m| m.is_dir() && !linked(&m))
+        || !metadata.symlink_metadata().is_ok_and(|m| m.is_file() && !linked(&m))
+        || dir.canonicalize()?.parent() != Some(parent.canonicalize()?.as_path())
+    {
         return Err(AppError::param("找不到对应的游戏版本，请刷新列表"));
     }
+    Ok(dir)
+}
+
+pub(super) fn writable(name: &str) -> AppResult<PathBuf> {
+    let dir = owned_version_dir(name)?;
     if launch::is_launching()
         || launch::running_version().eq_ignore_ascii_case(name)
         || version::is_installing(name)
@@ -32,12 +43,52 @@ pub(super) fn writable(name: &str) -> AppResult<PathBuf> {
     Ok(dir)
 }
 
+fn linked(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        return metadata.file_attributes() & 0x400 != 0;
+    }
+    #[cfg(not(windows))]
+    metadata.file_type().is_symlink()
+}
+
+fn direct_directory(root: &Path, child: &str) -> AppResult<PathBuf> {
+    if !leaf(child) {
+        return Err(AppError::param("目录名无效"));
+    }
+    let dir = root.join(child);
+    match dir.symlink_metadata() {
+        Ok(m) if !m.is_dir() || linked(&m) => {
+            Err(AppError::param(format!("目录类型无效或是外部链接：{}", dir.display())))
+        }
+        Ok(_) => Ok(dir),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(dir),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub(super) fn runtime_folder(name: &str, folder: &str) -> AppResult<PathBuf> {
+    owned_version_dir(name)?;
+    direct_directory(&profile::instance_game_dir(name), folder)
+}
+
+pub(super) fn writable_folder(name: &str, folder: &str) -> AppResult<PathBuf> {
+    writable(name)?;
+    let runtime = profile::instance_game_dir(name);
+    let running = launch::running_version();
+    if !running.is_empty() && profile::instance_game_dir(&running) == runtime {
+        return Err(AppError::param("共用此游戏目录的版本正在运行，请先退出游戏"));
+    }
+    direct_directory(&runtime, folder)
+}
+
 pub(super) fn mod_file(file: &str) -> bool {
     let name = file.to_lowercase();
     leaf(file) && (name.ends_with(".jar") || name.ends_with(".jar.disabled"))
 }
 
-fn copy_new(source: &Path, dest: &Path) -> AppResult<()> {
+pub(super) fn copy_new(source: &Path, dest: &Path) -> AppResult<()> {
     let mut src = File::open(source)?;
     let mut dst = File::create_new(dest).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
@@ -148,13 +199,12 @@ pub fn classify_archive(path: String) -> ApiResp<String> {
 }
 
 pub(super) fn import_file(version: &str, folder: &str, source: &Path) -> AppResult<String> {
-    let dir = writable(version)?;
     if !matches!(folder, "mods" | "resourcepacks" | "shaderpacks") || classify(source)? != folder {
         return Err(AppError::param(
             "文件与当前分类不符，请确认选择的是 Mod、资源包或光影包",
         ));
     }
-    let dest = dir.join(folder);
+    let dest = writable_folder(version, folder)?;
     util::ensure_dir(&dest)?;
     let name = source
         .file_name()
@@ -187,31 +237,25 @@ impl Drop for Pending {
     }
 }
 
-fn copy_instance(name: &str, requested: &str, saves: bool) -> AppResult<String> {
-    let src = writable(name)?;
-    let dest_name = version::clean_version_name(requested);
-    if dest_name.is_empty() {
-        return Err(AppError::param("请填写新版本名"));
-    }
-    let dest = util::version_dir(&dest_name);
-    if dest.exists() {
-        return Err(AppError::param("同名版本已经存在，请换一个名称"));
-    }
-    let mut meta = util::read_json(&src.join(format!("{name}.json")))
-        .filter(|j| j.is_object())
-        .ok_or_else(|| AppError::param("版本清单无法读取"))?;
-    let game = version::base_game_version(name)?;
-    let pending = Pending::new(&util::game_dir())?;
-    for item in WalkDir::new(&src)
+fn copy_owned_files(src: &Path, dest: &Path, name: &str, dest_name: &str, shared: bool, saves: bool) -> AppResult<()> {
+    let manifest_file = format!("{name}.json");
+    let client_file = format!("{name}.jar");
+    for item in WalkDir::new(src)
         .min_depth(1)
         .follow_links(false)
         .follow_root_links(false)
         .into_iter()
         .filter_entry(|e| {
+            if e.path().symlink_metadata().is_ok_and(|m| linked(&m)) {
+                return false;
+            }
             if e.depth() != 1 {
                 return true;
             }
             let file = e.file_name().to_string_lossy().to_lowercase();
+            if shared {
+                return e.file_name() == std::ffi::OsStr::new(&client_file);
+            }
             !matches!(
                 file.as_str(),
                 "logs"
@@ -227,9 +271,9 @@ fn copy_instance(name: &str, requested: &str, saves: bool) -> AppResult<String> 
         let item = item.map_err(|e| AppError::inner(e.to_string()))?;
         let relative = item
             .path()
-            .strip_prefix(&src)
+            .strip_prefix(src)
             .map_err(|_| AppError::param("无法读取版本目录"))?;
-        let path = pending.0.join(relative);
+        let path = dest.join(relative);
         if item.file_type().is_dir() {
             util::ensure_dir(&path)?;
             continue;
@@ -237,15 +281,36 @@ fn copy_instance(name: &str, requested: &str, saves: bool) -> AppResult<String> 
         if !item.file_type().is_file() {
             continue;
         }
-        if relative == Path::new(&format!("{name}.json")) {
+        if relative == Path::new(&manifest_file) {
             continue;
         }
-        if relative == Path::new(&format!("{name}.jar")) {
-            copy_new(item.path(), &pending.0.join(format!("{dest_name}.jar")))?;
+        if relative == Path::new(&client_file) {
+            copy_new(item.path(), &dest.join(format!("{dest_name}.jar")))?;
         } else {
             copy_new(item.path(), &path)?;
         }
     }
+    Ok(())
+}
+
+fn copy_instance(name: &str, requested: &str, saves: bool) -> AppResult<String> {
+    let src = writable(name)?;
+    let mut local = profile::read(name);
+    let shared = local.shared_game_dir;
+    let dest_name = version::clean_version_name(requested);
+    if dest_name.is_empty() {
+        return Err(AppError::param("请填写新版本名"));
+    }
+    let dest = util::version_dir(&dest_name);
+    if dest.symlink_metadata().is_ok() {
+        return Err(AppError::param("同名版本已经存在，请换一个名称"));
+    }
+    let mut meta = util::read_json(&src.join(format!("{name}.json")))
+        .filter(|j| j.is_object())
+        .ok_or_else(|| AppError::param("版本清单无法读取"))?;
+    let game = version::base_game_version(name)?;
+    let pending = Pending::new(&util::game_dir())?;
+    copy_owned_files(&src, &pending.0, name, &dest_name, shared, saves)?;
     meta["id"] = json!(dest_name);
     meta["clientVersion"] = json!(game);
     if meta["jar"] == name {
@@ -257,12 +322,12 @@ fn copy_instance(name: &str, requested: &str, saves: bool) -> AppResult<String> 
     }
     util::write_json(&new_json, &meta)?;
     util::ensure_dir(&pending.0.join("saves"))?;
-    if dest.exists() || writable(name)? != src {
+    if dest.symlink_metadata().is_ok() || writable(name)? != src || profile::read(name).shared_game_dir != shared {
         return Err(AppError::param("版本目录已变更，请刷新后重试"));
     }
-    let mut local = profile::read(name);
     local.hidden = false;
     local.favorite = false;
+    local.shared_game_dir = false;
     let config = profile::path(&dest_name);
     if config.exists() {
         return Err(AppError::param("该名称具有关联配置，请另选名称"));
@@ -294,15 +359,21 @@ pub async fn copy_version(
     )
 }
 
+fn mod_locations(version: &str) -> AppResult<(PathBuf, PathBuf)> {
+    let mods = writable_folder(version, "mods")?;
+    let backups = direct_directory(&owned_version_dir(version)?, "xml-backups")?;
+    Ok((mods, backups))
+}
+
 fn commit_mod(
-    dir: &Path,
+    mods: &Path,
+    backups: &Path,
     file: &str,
     new_name: &str,
     expected: &str,
     staged: &Path,
     new_hash: &str,
 ) -> AppResult<String> {
-    let mods = dir.join("mods");
     let original = mods.join(file);
     let dest = mods.join(new_name);
     if !mod_file(file) || !mod_file(new_name) || !util::file_matches(&original, Some(expected)) {
@@ -315,7 +386,7 @@ fn commit_mod(
         return Err(AppError::param("新文件校验失败，原 Mod 未改动"));
     }
     let id = Uuid::new_v4().to_string();
-    let backup = dir.join("xml-backups").join(&id);
+    let backup = backups.join(&id);
     util::ensure_dir(&backup)?;
     util::write_json(
         &backup.join("info.json"),
@@ -352,11 +423,11 @@ pub async fn update_mod(
         {
             return Err(AppError::param("Mod 或更新版本无效"));
         }
-        let dir = writable(&version)?;
+        let (mods, backups) = mod_locations(&version)?;
         if profile::read(&version).disable_mod_updates {
             return Err(AppError::param("此版本已关闭 Mod 更新"));
         }
-        let source = dir.join("mods").join(&file);
+        let source = mods.join(&file);
         let hash = util::sha1_file(&source)
             .filter(|s| s == &expected)
             .ok_or_else(|| AppError::param("文件已变化，请重新检查更新"))?;
@@ -389,7 +460,7 @@ pub async fn update_mod(
                 "新文件与原 Mod、游戏或加载器不匹配，请重新检查更新",
             ));
         }
-        let pending = Pending::new(&dir)?;
+        let pending = Pending::new(&owned_version_dir(&version)?)?;
         let dest = pending.0.join(&pv.filename);
         util::download_verified_zip(
             Some(app),
@@ -401,7 +472,7 @@ pub async fn update_mod(
             pv.file_size,
         )
         .await?;
-        if dir != writable(&version)? {
+        if mod_locations(&version)? != (mods.clone(), backups.clone()) {
             return Err(AppError::param("版本目录已更改，请重试"));
         }
         let name = if file.to_lowercase().ends_with(".disabled") {
@@ -409,7 +480,7 @@ pub async fn update_mod(
         } else {
             pv.filename
         };
-        let backup = commit_mod(&dir, &file, &name, &hash, &dest, &pv.sha1)?;
+        let backup = commit_mod(&mods, &backups, &file, &name, &hash, &dest, &pv.sha1)?;
         Ok(json!({"backup":backup,"filename":name}))
     }
     .await;
@@ -419,9 +490,9 @@ pub async fn update_mod(
 #[tauri::command]
 pub fn undo_mod_update(version: String, backup: String) -> ApiResp<()> {
     let r = (|| {
-        let dir = writable(&version)?;
+        let (mods, backups) = mod_locations(&version)?;
         let key = Uuid::parse_str(&backup).map_err(|_| AppError::param("备份编号无效"))?;
-        let backup = dir.join("xml-backups").join(key.to_string());
+        let backup = direct_directory(&backups, &key.to_string())?;
         let info = util::read_json(&backup.join("info.json"))
             .ok_or_else(|| AppError::param("没有找到此备份"))?;
         let field = |key: &str| {
@@ -434,7 +505,8 @@ pub fn undo_mod_update(version: String, backup: String) -> ApiResp<()> {
             return Err(AppError::param("备份文件名无效"));
         }
         commit_mod(
-            &dir,
+            &mods,
+            &backups,
             field("new")?,
             old,
             field("newHash")?,
@@ -453,6 +525,7 @@ mod tests {
     fn update_requires_unchanged_original_and_can_be_undone() {
         let d = Pending::new(&std::env::temp_dir()).unwrap();
         let mods = d.0.join("mods");
+        let backups = d.0.join("xml-backups");
         fs::create_dir(&mods).unwrap();
         let original = mods.join("first.jar");
         let new = d.0.join("second.jar");
@@ -460,45 +533,63 @@ mod tests {
         fs::write(&new, b"v2").unwrap();
         let a = util::sha1_file(&original).unwrap();
         let b = util::sha1_file(&new).unwrap();
-        assert!(commit_mod(&d.0, "first.jar", "second.jar", &b, &new, &b).is_err());
-        let id = commit_mod(&d.0, "first.jar", "second.jar", &a, &new, &b).unwrap();
-        let saved = d.0.join("xml-backups").join(id).join("first.jar");
+        assert!(commit_mod(&mods, &backups, "first.jar", "second.jar", &b, &new, &b).is_err());
+        let id = commit_mod(&mods, &backups, "first.jar", "second.jar", &a, &new, &b).unwrap();
+        let saved = backups.join(id).join("first.jar");
         assert_eq!(fs::read(&saved).unwrap(), b"v1");
-        commit_mod(&d.0, "second.jar", "first.jar", &b, &saved, &a).unwrap();
+        commit_mod(&mods, &backups, "second.jar", "first.jar", &b, &saved, &a).unwrap();
         assert_eq!(fs::read(&original).unwrap(), b"v1");
         assert!(!mods.join("second.jar").exists());
         assert!(!mod_file("../aa.jar"));
         assert!(!mod_file("bad:stream.jar"));
     }
+
+    #[test]
+    fn shared_instance_copy_uses_only_the_owned_client() {
+        let stage = Pending::new(&std::env::temp_dir()).unwrap();
+        let source = stage.0.join("source");
+        let shared = stage.0.join("shared");
+        let isolated = stage.0.join("isolated");
+        fs::create_dir_all(source.join("saves").join("sandbox")).unwrap();
+        fs::create_dir(&shared).unwrap();
+        fs::create_dir(&isolated).unwrap();
+        fs::write(source.join("Original.jar"), b"client").unwrap();
+        fs::write(source.join("Original.json"), b"{}").unwrap();
+        fs::write(source.join("saves/sandbox/level.dat"), b"world").unwrap();
+
+        copy_owned_files(&source, &shared, "Original", "Copy", true, true).unwrap();
+        assert_eq!(fs::read(shared.join("Copy.jar")).unwrap(), b"client");
+        assert_eq!(fs::read_dir(&shared).unwrap().count(), 1);
+        assert!(source.join("saves/sandbox/level.dat").is_file());
+
+        copy_owned_files(&source, &isolated, "Original", "Copy", false, true).unwrap();
+        assert!(isolated.join("saves/sandbox/level.dat").is_file());
+        assert!(!isolated.join("Original.json").exists());
+    }
 }
 
 fn world_dir(version: &str, world: &str) -> AppResult<PathBuf> {
-    let root = writable(version)?.join("saves");
-    let dir = root.join(world);
-    if !leaf(world)
-        || !dir.join("level.dat").is_file()
-        || dir.canonicalize()?.parent() != Some(root.canonicalize()?.as_path())
-    {
+    let root = writable_folder(version, "saves")?;
+    let dir = direct_directory(&root, world)?;
+    if !dir.join("level.dat").is_file() {
         return Err(AppError::param("请选择已有的游戏存档"));
     }
-    let packs = dir.join("datapacks");
-    if packs.exists() && packs.canonicalize()?.parent() != Some(dir.canonicalize()?.as_path()) {
-        return Err(AppError::param("存档的数据包目录是外部链接"));
-    }
-    Ok(packs)
+    direct_directory(&dir, "datapacks")
 }
 
 #[tauri::command]
 pub fn list_worlds(version: String) -> ApiResp<Vec<String>> {
+    let root = match runtime_folder(&version, "saves") {
+        Ok(root) => root,
+        Err(e) => return to_resp(Err(e)),
+    };
     let mut worlds = Vec::new();
-    if leaf(&version) {
-        if let Ok(items) = fs::read_dir(util::version_dir(&version).join("saves")) {
-            for item in items.flatten() {
-                if item.file_type().is_ok_and(|t| t.is_dir())
-                    && item.path().join("level.dat").is_file()
-                {
-                    worlds.push(item.file_name().to_string_lossy().to_string());
-                }
+    if let Ok(items) = fs::read_dir(root) {
+        for item in items.flatten() {
+            if item.path().symlink_metadata().is_ok_and(|m| m.is_dir() && !linked(&m))
+                && item.path().join("level.dat").is_file()
+            {
+                worlds.push(item.file_name().to_string_lossy().to_string());
             }
         }
     }
@@ -582,10 +673,9 @@ pub async fn download_data_pack(
 #[tauri::command]
 pub fn move_mods_to_backup(version: String, files: Vec<String>) -> ApiResp<String> {
     let r = (|| {
-        let dir = writable(&version)?;
+        let (mods, backups) = mod_locations(&version)?;
         let key = Uuid::new_v4().to_string();
-        let backup = dir.join("xml-backups").join(&key);
-        let mods = dir.join("mods");
+        let backup = backups.join(&key);
         util::ensure_dir(&backup)?;
         let result = move_group(&mods, &backup, &files);
         if result.is_err() {
@@ -623,13 +713,13 @@ fn move_group(from: &Path, to: &Path, files: &[String]) -> AppResult<()> {
 #[tauri::command]
 pub fn restore_mods(version: String, backup: String) -> ApiResp<()> {
     let r = (|| {
-        let dir = writable(&version)?;
+        let (mods, backups) = mod_locations(&version)?;
         let key = Uuid::parse_str(&backup).map_err(|_| AppError::param("备份编号无效"))?;
-        let path = dir.join("xml-backups").join(key.to_string());
+        let path = direct_directory(&backups, &key.to_string())?;
         let files = fs::read_dir(&path)?
             .map(|f| f.map(|e| e.file_name().to_string_lossy().to_string()))
             .collect::<Result<Vec<_>, _>>()?;
-        move_group(&path, &dir.join("mods"), &files)?;
+        move_group(&path, &mods, &files)?;
         let _ = fs::remove_dir(path);
         Ok(())
     })();

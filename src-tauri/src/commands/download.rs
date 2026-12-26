@@ -660,14 +660,14 @@ pub async fn fetch_version_public(version_id: &str) -> AppResult<ProjectVersion>
 
 // ---------------- 安装 ----------------
 
-fn target_dir(version: &str, project_type: &str) -> PathBuf {
-    let base = util::version_dir(version);
-    match project_type {
-        "resourcepack" => base.join("resourcepacks"),
-        "shader" => base.join("shaderpacks"),
-        "datapack" => base.join("saves"),
-        _ => base.join("mods"),
-    }
+fn target_dir(version: &str, project_type: &str) -> AppResult<PathBuf> {
+    let folder = match project_type {
+        "resourcepack" => "resourcepacks",
+        "shader" => "shaderpacks",
+        "datapack" => "saves",
+        _ => "mods",
+    };
+    super::library::writable_folder(version, folder)
 }
 
 pub struct InstallOutcome {
@@ -743,7 +743,7 @@ pub async fn install_project_full(
         Some(mod_files::installed_instance(target_version)?)
     } else { None };
     let (mc, loader) = instance.as_ref().map_or((mc, loader), |v| (v.game_version.as_str(), v.loader.as_str()));
-    let dir = target_dir(target_version, project_type);
+    let dir = target_dir(target_version, project_type)?;
     let mut queue: Vec<(String, Option<String>, u32)> = vec![(project.to_string(), version_id, 0)];
     let mut visited: Vec<String> = Vec::new();
     let mut installed: Vec<String> = Vec::new();
@@ -784,6 +784,9 @@ pub async fn install_project_full(
         };
         if depth == 0 && instance.is_some() {
             mod_files::validate_compatibility(&pv, mc, loader)?;
+        }
+        if target_dir(target_version, project_type)? != dir {
+            return Err(AppError::param("此实例的游戏目录已更改，请重新选择安装目标"));
         }
 
         if let Some(h) = app {
@@ -909,8 +912,7 @@ async fn install_curseforge_project_full(
         Some(mod_files::installed_instance(target_version)?)
     } else { None };
     let (mc, loader) = instance.as_ref().map_or((mc, loader), |v| (v.game_version.as_str(), v.loader.as_str()));
-    let root_dir = target_dir(target_version, project_type);
-    let dep_dir = target_dir(target_version, "mod");
+    let root_dir = target_dir(target_version, project_type)?;
     let mut queue: Vec<(String, Option<String>, u32, String)> =
         vec![(project_id.to_string(), file_id, 0, project_type.to_string())];
     let mut visited: Vec<String> = Vec::new();
@@ -949,14 +951,17 @@ async fn install_curseforge_project_full(
             warnings.push(msg);
             continue;
         }
-        let dir = if ptype == project_type { &root_dir } else { &dep_dir };
+        let dir = target_dir(target_version, &ptype)?;
+        if dir.parent() != root_dir.parent() {
+            return Err(AppError::param("此实例的游戏目录已更改，请重新选择安装目标"));
+        }
         if let Some(h) = app {
             let _ = h.emit(
                 "download-state",
                 serde_json::json!({ "stage": "mod", "msg": format!("下载 {}", pv.name) }),
             );
         }
-        match download_project_file(app, &pv, dir, force).await {
+        match download_project_file(app, &pv, &dir, force).await {
             Ok(f) => installed.push(f),
             Err(e) if e.code == 400 && e.msg.contains("同名文件") => return Err(e),
             Err(e) => {
@@ -1145,10 +1150,16 @@ fn is_broken_jar(p: &Path) -> bool {
 
 #[tauri::command]
 pub fn list_mods(version: String) -> ApiResp<Vec<LocalMod>> {
-    let dir = util::version_dir(&version).join("mods");
+    let dir = match super::library::runtime_folder(&version, "mods") {
+        Ok(dir) => dir,
+        Err(e) => return to_resp(Err(e)),
+    };
     let mut out = Vec::new();
     if let Ok(rd) = fs::read_dir(&dir) {
         for e in rd.flatten() {
+            if !e.file_type().is_ok_and(|m| m.is_file()) {
+                continue;
+            }
             let file = e.file_name().to_string_lossy().to_string();
             let lower = file.to_lowercase();
             if !lower.ends_with(".jar") && !lower.ends_with(".jar.disabled") {
@@ -1176,7 +1187,7 @@ pub fn list_mods(version: String) -> ApiResp<Vec<LocalMod>> {
 #[tauri::command]
 pub fn toggle_mod(version: String, file: String, enable: bool) -> ApiResp<()> {
     let r = (|| -> AppResult<()> {
-        let dir = super::library::writable(&version)?.join("mods");
+        let dir = super::library::writable_folder(&version, "mods")?;
         if !super::library::mod_file(&file) {return Err(AppError::param("Mod 文件名无效"));}
         let src = dir.join(&file);
         if !src.exists() {
@@ -1199,7 +1210,7 @@ pub fn toggle_mod(version: String, file: String, enable: bool) -> ApiResp<()> {
 pub fn delete_mod(version: String, file: String) -> ApiResp<()> {
     let r = (|| -> AppResult<()> {
         if !super::library::mod_file(&file) {return Err(AppError::param("Mod 文件名无效"));}
-        let p = super::library::writable(&version)?.join("mods").join(&file);
+        let p = super::library::writable_folder(&version, "mods")?.join(&file);
         if !p.exists() {
             return Err(AppError::param("Mod 文件不存在"));
         }
@@ -1216,7 +1227,10 @@ pub fn list_folder_files(version: String, folder: String) -> ApiResp<Vec<FolderE
     if !allowed.contains(&folder.as_str()) {
         return ApiResp::err(400, "不支持的目录类型");
     }
-    let dir = util::version_dir(&version).join(&folder);
+    let dir = match super::library::runtime_folder(&version, &folder) {
+        Ok(dir) => dir,
+        Err(e) => return to_resp(Err(e)),
+    };
     let mut out = Vec::new();
     if let Ok(rd) = fs::read_dir(&dir) {
         for e in rd.flatten() {
@@ -1264,7 +1278,7 @@ pub async fn check_mod_updates(
 ) -> ApiResp<Value> {
     let r = async {
         if super::profile::read(&version).disable_mod_updates {return Err(AppError::param("此版本已关闭 Mod 更新"));}
-        let dir = util::version_dir(&version).join("mods");
+        let dir = super::library::runtime_folder(&version, "mods")?;
         let mut hashes: Vec<String> = Vec::new();
         let mut files: Vec<(String, String)> = Vec::new();
         if let Ok(rd) = fs::read_dir(&dir) {
@@ -1338,8 +1352,11 @@ pub fn delete_folder_file(version: String, folder: String, file: String) -> ApiR
         return ApiResp::err(400, "不支持的目录类型");
     }
     let r = (|| -> AppResult<()> {
-        let dir = util::version_dir(&version).join(&folder);
-        let target = util::safe_join(&dir, &file).ok_or_else(|| AppError::param("非法文件名"))?;
+        let dir = super::library::writable_folder(&version, &folder)?;
+        if !super::library::leaf(&file) {
+            return Err(AppError::param("非法文件名"));
+        }
+        let target = dir.join(file);
         if !target.is_file() {
             return Err(AppError::param("文件不存在"));
         }

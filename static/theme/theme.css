@@ -103,10 +103,13 @@ html[data-ui-enabled='true'] .app-root {
 /* 只在小面积工具栏上显示磨砂。内容区保留实色供长时间阅读。 */
 @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
   html[data-ui-category='glass']:not([data-ui-has-image]) body {
-    background-image: linear-gradient(128deg,
-      color-mix(in srgb, var(--bg) 76%, var(--primary)),
-      var(--bg) 55%,
-      color-mix(in srgb, var(--bg) 89%, var(--primary)));
+    /* Static colour beneath the controls gives the lens detail on a blank desktop. */
+    background-image:
+      radial-gradient(ellipse 54% 78% at 24% -11%, color-mix(in srgb, var(--primary) 39%, transparent), transparent),
+      radial-gradient(ellipse 46% 76% at 105% 83%, color-mix(in srgb, var(--primary) 24%, transparent), transparent),
+      linear-gradient(122deg, var(--bg) 12%, color-mix(in srgb, var(--bg) 78%, var(--content-solid)) 53%, var(--bg));
+    background-size: cover;
+    background-repeat: no-repeat;
   }
   html[data-ui-category='glass']:not([data-ui-fallback='solid'])
     :is(.titlebar > nav, .version-toolbar, .detail-footer, .download-dock > .panel) {

@@ -114,6 +114,7 @@ export interface InstanceProfile {
   window_title?: string;
   login_mode?: string;
   disable_mod_updates?: boolean;
+  shared_game_dir?: boolean;
   java_path: string;
   jvm_args: string;
   game_args: string;
@@ -122,6 +123,10 @@ export interface InstanceProfile {
 
 export interface LocalVersion {
   profile?: InstanceProfile;
+  /** Mutable game data such as saves and mods */
+  game_dir?: string;
+  version_dir?: string;
+  root_dir?: string;
   name: string;
   id: string;
   /** 实际 Minecraft 原版版本号（加载器版本从 inheritsFrom 解析） */

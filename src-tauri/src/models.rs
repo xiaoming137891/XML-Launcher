@@ -109,6 +109,9 @@ impl Default for Settings {
 pub struct LocalVersion {
     #[serde(default)]
     pub profile: crate::commands::profile::Profile,
+    pub game_dir: String,
+    pub version_dir: String,
+    pub root_dir: String,
     pub name: String,
     pub id: String,
     /// 真正的 Minecraft 原版版本号（加载器版本会从 inheritsFrom 解析）

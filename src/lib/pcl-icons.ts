@@ -1,6 +1,12 @@
 // WPF Path 数据来自 PCL（龙腾猫跃）。来源与许可见 static/pcl/LICENCE.txt。
 // viewBox 使用每个几何图形的实际边界，以匹配 XAML Stretch="Uniform"。
 type Icon = { box: string; d: string; nonzero?: boolean };
+const aliases: Record<string, string> = {
+  image: 'resourcepack', pack: 'modpack', package: 'modpack', blocks: 'more', update: 'refresh'
+};
+export function resolveIcon(name: string): Icon | undefined {
+  return paths[aliases[name] ?? name];
+}
 export const paths: Record<string, Icon> = {
   // FormMain.BtnTitleSelect0
   launch: { box: '43.9 35.6 113.3 128.9', d: 'M52.1,164.5c-1.4,0-3.1-0.5-4.2-1.3c-2.6-1.7-4-4.2-4-7V43.8c0-2.9,1.6-5.8,4.1-7c1.2-0.8,2.7-1.2,4.1-1.2c1.5,0,2.9,0.4,4.2,1.2L153.1,93c0,0,0.1,0,0.1,0.1c2.6,1.7,4,4.2,4,7c0,3-1.7,5.8-4.2,7.1l-96.8,56.2C55.1,164,53.5,164.5,52.1,164.5z M60.4,142.1l72.1-42.1L60.4,58.2V142.1z' },

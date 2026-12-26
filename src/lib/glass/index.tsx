@@ -6,7 +6,7 @@ import {
   GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogDescription,
   GlassDialogFooter, GlassDialogTitle
 } from '@/components/liquid-glass/glass-dialog';
-import { paths } from '$lib/pcl-icons';
+import { paths, resolveIcon } from '$lib/pcl-icons';
 import './glass.css';
 
 export type GlassMount<P> = { update(next: P): void; destroy(): void };
@@ -17,8 +17,9 @@ export type NavProps = {
 };
 export type ToolsProps = {
   label: string;
-  items: readonly { id: string; label: string; icon: string; slot?: string; disabled?: boolean }[];
+  items: readonly { id: string; label: string; icon: string; slot?: string; disabled?: boolean; title?: string; danger?: boolean }[];
   size?: 'sm' | 'md';
+  iconsOnly?: boolean;
   onAction(id: string): void;
 };
 export type ActionProps = {
@@ -40,11 +41,16 @@ export type ConfirmProps = {
 };
 
 function Icon({ name, size }: { name: string; size: number }) {
-  const icon = paths[name] ?? paths.more;
+  const icon = resolveIcon(name);
+  if (!icon && name === 'add') return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.8} strokeLinecap="round"><path d="M3 12h18M12 3v18" /></svg>
+  );
+  const shape = icon ?? paths.more;
   return (
-    <svg aria-hidden="true" viewBox={icon.box} width={size} height={size}
-      fill="currentColor" fillRule={icon.nonzero ? 'nonzero' : 'evenodd'}>
-      <path d={icon.d} />
+    <svg aria-hidden="true" viewBox={shape.box} width={size} height={size}
+      fill="currentColor" fillRule={shape.nonzero ? 'nonzero' : 'evenodd'}>
+      <path d={shape.d} />
     </svg>
   );
 }
@@ -70,14 +76,17 @@ function Navigation({ items, value, onChange }: NavProps) {
   );
 }
 
-function Tools({ label, items, size = 'md', onAction }: ToolsProps) {
+function Tools({ label, items, size = 'md', iconsOnly = false, onAction }: ToolsProps) {
   return (
     <div data-xml-glass="tools">
-      <GlassButtonGroup aria-label={label} size={size}>
+      <GlassButtonGroup aria-label={label} size={size}
+        className={iconsOnly ? 'bg-(--tool-glass) text-(color:--text)' : undefined}>
         {items.map(item => (
-          <GlassButtonGroupItem key={item.id} reveal={item.label} className="[--glass-open:1]"
-            disabled={item.disabled} onClick={() => onAction(item.id)}>
-            <span className="block" data-icon-slot={item.slot}><Icon name={item.icon} size={size === 'sm' ? 14 : 16} /></span>
+          <GlassButtonGroupItem key={item.id} reveal={iconsOnly ? undefined : item.label}
+            aria-label={item.label} title={iconsOnly ? item.title || item.label : undefined}
+            className={iconsOnly ? 'w-7 px-0!' : '[--glass-open:1]'}
+            disabled={item.disabled} onClick={() => { if (!item.disabled) onAction(item.id); }}>
+            <span className={item.danger ? 'block text-(color:--err)' : 'block'} data-icon-slot={item.slot}><Icon name={item.icon} size={size === 'sm' ? 14 : 16} /></span>
           </GlassButtonGroupItem>
         ))}
       </GlassButtonGroup>
@@ -91,7 +100,7 @@ function Action({ label, icon, slot, disabled, onclick }: ActionProps) {
       <GlassButton size="sm" icon={icon && <span className="block" data-icon-slot={slot}>
         <Icon name={icon} size={14} />
       </span>} iconPosition="start"
-        material="tinted" className="border border-(--border) bg-(--content-solid) text-(color:--text)"
+        material="tinted" className="border border-(--border) bg-(--tool-glass) text-(color:--text)"
         disabled={disabled} onClick={onclick}>
         {label}
       </GlassButton>

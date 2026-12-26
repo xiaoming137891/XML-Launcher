@@ -35,10 +35,15 @@ pub fn read_logs(kind: String, lines: usize, version: Option<String>) -> ApiResp
     let max = if lines == 0 { 800 } else { lines.min(5000) };
     let (date, _) = util::now_pair();
     let ver = version.unwrap_or_default();
+    if !ver.trim().is_empty() {
+        if let Err(err) = super::version::check_name(ver.trim()) {
+            return ApiResp::err(err.code, err.msg);
+        }
+    }
     let game_log = if ver.trim().is_empty() {
         util::game_dir().join("logs").join("latest.log")
     } else {
-        util::version_dir(ver.trim()).join("logs").join("latest.log")
+        super::profile::instance_game_dir(ver.trim()).join("logs").join("latest.log")
     };
     let path: PathBuf = match kind.as_str() {
         "game" => game_log,
@@ -108,7 +113,10 @@ pub fn clear_logs() -> ApiResp<()> {
 
 #[tauri::command]
 pub fn get_crash_reports(version: String) -> ApiResp<Vec<String>> {
-    let dir = util::version_dir(&version).join("crash-reports");
+    if let Err(err) = super::version::check_name(&version) {
+        return ApiResp::err(err.code, err.msg);
+    }
+    let dir = super::profile::instance_game_dir(&version).join("crash-reports");
     let mut out = Vec::new();
     if let Ok(rd) = fs::read_dir(&dir) {
         for e in rd.flatten() {

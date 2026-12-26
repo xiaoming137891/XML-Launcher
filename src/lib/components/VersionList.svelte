@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { glass } from '$lib/stores/glass';
+  import type { ToolsProps } from '$lib/glass';
   import type { LocalVersion } from '$lib/types';
   import { loaderLabel } from '$lib/stores/account';
   import MyCard from './MyCard.svelte';
@@ -7,6 +8,7 @@
   import VersionIcon from './VersionIcon.svelte';
   import { isModdedVersion, versionSubtitle } from '$lib/version-utils';
 
+  type RowTool = ToolsProps['items'][number] & {run(): void};
   interface Props {
     versions: LocalVersion[];
     selected?: string;
@@ -15,7 +17,8 @@
     onSelect?: (v: LocalVersion) => void;
     onLaunch?: (v: LocalVersion) => void;
     onChangeIcon?: (v: LocalVersion) => void;
-    actions?: Snippet<[LocalVersion]>;
+    tools?: (v: LocalVersion) => RowTool[];
+    selectedTools?: (v: LocalVersion) => RowTool[];
   }
 
   let {
@@ -26,8 +29,23 @@
     onSelect,
     onLaunch,
     onChangeIcon,
-    actions
+    tools, selectedTools
   }: Props = $props();
+
+  function rowTools(v: LocalVersion, active: boolean): RowTool[] {
+    const items: RowTool[] = [];
+    if (onChangeIcon) items.push({
+      id: 'image', icon: 'image', label: `更换 ${v.name} 的图标`, title: '更换版本图标',
+      run: () => onChangeIcon?.(v)
+    });
+    if (tools) items.push(...tools(v));
+    if (active && selectedTools) items.push(...selectedTools(v));
+    return items;
+  }
+
+  function mountRowTools(node: HTMLElement, props: ToolsProps) {
+    return $glass?.mountTools(node, props);
+  }
 
   const groups = $derived.by(() => {
     const favorites = versions.filter(v => v.profile?.favorite && !v.profile.hidden);
@@ -79,20 +97,21 @@
                   <span class="status error">缺少 jar</span>
                 {/if}
               </button>
-              {#if onChangeIcon || actions}
-                <div class="vactions">
-                  {#if onChangeIcon}
-                    <button
-                      type="button"
-                      class="btn-icon"
-                      title="更换版本图标"
-                      aria-label={`更换 ${v.name} 的图标`}
-                      onclick={() => onChangeIcon(v)}
-                    >
-                      <NavIcon name="image" size={14} />
-                    </button>
+              {#if onChangeIcon || tools || selectedTools}
+                {@const items = rowTools(v, v.name === selected)}
+                <div class="vactions" style:--slots={Math.max(items.length, selectedTools ? 3 : 1)}>
+                  {#if $glass && v.name === selected && items.length}
+                    <div use:mountRowTools={{label: v.name + ' 的操作', size: 'sm', iconsOnly: true, items,
+                      onAction: (id) => items.find(item => item.id === id)?.run()}}></div>
+                  {:else}
+                    {#each items as item (item.id)}
+                      <button type="button" class="btn-icon" class:remove={item.danger}
+                        title={item.title || item.label} aria-label={item.label}
+                        disabled={item.disabled} onclick={() => item.run()}>
+                        <NavIcon name={item.icon} size={14} />
+                      </button>
+                    {/each}
                   {/if}
-                  {#if actions}{@render actions(v)}{/if}
                 </div>
               {/if}
             </div>
@@ -140,13 +159,15 @@
     --action-size: 30px;
     display: flex;
     flex: none;
-    min-width: calc(3 * var(--action-size) + 5px);
+    min-width: calc(var(--slots) * var(--action-size) + 9px);
+    align-items: center;
     padding-right: 5px;
     transition: opacity var(--dur-fast) var(--ease-out);
   }
-  .vactions :global(.btn-icon) { width: var(--action-size); height: var(--action-size); flex: none; border-radius: 50%; }
+  .vactions .btn-icon { width: var(--action-size); height: var(--action-size); flex: none; border-radius: 50%; }
+  .remove:hover:not(:disabled) { color: var(--err); }
   @media (hover: hover) {
-    .vitem:not(:hover, :focus-within) .vactions {
+    .vitem:not(.active, :hover, :focus-within) .vactions {
       opacity: 0;
       pointer-events: none;
     }

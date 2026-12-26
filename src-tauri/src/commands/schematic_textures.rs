@@ -1,7 +1,7 @@
 //! 投影预览方块贴图解析。
 //!
 //! 贴图来源按优先级：
-//! 1. 已启用的资源包（后加载的包优先）
+//! 1. 实例游戏目录中已启用的资源包（后加载的包优先）
 //! 2. .minecraft/assets 下已解包的资源及当前版本 / 父版本客户端 jar
 //! 3. 已安装但未启用的资源包，仅作为缺失资源的后备
 //!
@@ -9,7 +9,6 @@
 //! 前端显示统一的缺失占位图。
 
 use crate::error::{ApiResp, AppError, AppResult};
-use crate::util;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
 use serde_json::Value;
@@ -170,39 +169,30 @@ struct Resolver {
 }
 
 impl Resolver {
-    fn new(version: &str) -> Self {
-        Self::for_game(&util::game_dir(), version)
-    }
-
-    fn for_game(game: &Path, version: &str) -> Self {
-        let bases = resourcepack_bases(game, version);
+    fn for_game(game: &Path, version: &str, runtime: &Path) -> Self {
+        let base = runtime.join("resourcepacks");
         let mut packs = Vec::new();
         let mut fallback_packs = Vec::new();
         let mut seen = Vec::new();
 
-        let enabled = enabled_pack_names(game, version);
+        let enabled = options_pack_names(&runtime.join("options.txt"));
         // options.txt 中后加入的资源包优先级更高，因此倒序读取
         for name in enabled.iter().rev() {
-            for base in &bases {
-                if let Some(root) = pack_root_in(base, name) {
-                    if !seen.iter().any(|p: &PathBuf| root.same_path(p)) {
-                        seen.push(root_path(&root));
-                        packs.push(root);
-                    }
-                    break;
+            if let Some(root) = pack_root_in(&base, name) {
+                if !seen.iter().any(|p: &PathBuf| root.same_path(p)) {
+                    seen.push(root_path(&root));
+                    packs.push(root);
                 }
             }
         }
         // 其他已安装但未启用的资源包：只在原版资源也缺失时作为后备
-        for base in &bases {
-            let mut installed = installed_pack_names(base);
-            installed.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
-            for name in installed {
-                if let Some(root) = pack_root_in(base, &name) {
-                    if !seen.iter().any(|p: &PathBuf| root.same_path(p)) {
-                        seen.push(root_path(&root));
-                        fallback_packs.push(root);
-                    }
+        let mut installed = installed_pack_names(&base);
+        installed.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+        for name in installed {
+            if let Some(root) = pack_root_in(&base, &name) {
+                if !seen.iter().any(|p: &PathBuf| root.same_path(p)) {
+                    seen.push(root_path(&root));
+                    fallback_packs.push(root);
                 }
             }
         }
@@ -624,38 +614,6 @@ fn options_pack_names(path: &Path) -> Vec<String> {
     out
 }
 
-/// 全局资源包 + 当前版本（以及 inheritsFrom 父版本）的隔离资源包目录。
-fn resourcepack_bases(game: &Path, version: &str) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    for v in version_chain(game, version) {
-        out.push(game.join("versions").join(v.as_str()).join("resourcepacks"));
-    }
-    out.push(game.join("resourcepacks"));
-    out
-}
-
-fn add_pack_names(out: &mut Vec<String>, path: &Path) {
-    for name in options_pack_names(path) {
-        if let Some(pos) = out.iter().position(|v| v == &name) {
-            out.remove(pos);
-        }
-        out.push(name);
-    }
-}
-
-fn enabled_pack_names(game: &Path, version: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    add_pack_names(&mut out, &game.join("options.txt"));
-    let chain = version_chain(game, version);
-    for v in chain.iter().rev() {
-        add_pack_names(
-            &mut out,
-            &game.join("versions").join(v.as_str()).join("options.txt"),
-        );
-    }
-    out
-}
-
 fn installed_pack_names(base: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(base) else {
         return Vec::new();
@@ -988,9 +946,10 @@ fn resolve_blocks(
     blocks: Vec<String>,
     refresh: bool,
 ) -> AppResult<Vec<BlockTextureSet>> {
-    if version.trim().is_empty() {
-        return Err(AppError::param("请先选择一个游戏版本"));
-    }
+    let version_dir = super::library::owned_version_dir(version)?;
+    let game = version_dir.parent().and_then(Path::parent)
+        .ok_or_else(|| AppError::param("游戏目录无效"))?;
+    let runtime = super::profile::instance_game_dir(version);
     if blocks.is_empty() {
         return Ok(Vec::new());
     }
@@ -1003,8 +962,8 @@ fn resolve_blocks(
             .lock()
             .map_err(|_| AppError::inner("贴图缓存锁定失败"))
     };
+    let prefix = format!("{}|{}|", game.display(), version);
     if refresh {
-        let prefix = format!("{}|", version);
         let mut guard = lock_cache()?;
         guard.sets.retain(|key, _| !key.starts_with(&prefix));
         guard.bytes = guard.sets.values().map(|s| s.estimated_bytes()).sum();
@@ -1018,13 +977,13 @@ fn resolve_blocks(
         if id.is_empty() || !seen.insert(id) {
             continue;
         }
-        let key = format!("{}|{}", version, id);
+        let key = format!("{prefix}{}|{id}", runtime.display());
         // 读取资源和解压期间不占用全局缓存锁。
         let cached = lock_cache()?.sets.get(&key).cloned();
         let set = if let Some(hit) = cached {
             hit
         } else {
-            let resolver = resolver.get_or_insert_with(|| Resolver::new(version));
+            let resolver = resolver.get_or_insert_with(|| Resolver::for_game(game, version, &runtime));
             let set = Arc::new(resolver.texture_set(id));
             if resolver.bytes_read < MAX_BATCH_BYTES {
                 lock_cache()?.insert(key, set.clone());
@@ -1205,7 +1164,8 @@ mod tests {
         let game = PathBuf::from(std::env::var_os("SCHEMATIC_GAME_DIR").unwrap());
         let version = std::env::var("SCHEMATIC_VERSION").unwrap();
         let start = std::time::Instant::now();
-        let mut r = Resolver::for_game(&game, &version);
+        let runtime = game.join("versions").join(&version);
+        let mut r = Resolver::for_game(&game, &version, &runtime);
         let cases = [
             "minecraft:piston[extended=false,facing=up]",
             "minecraft:observer[facing=east,powered=true]",

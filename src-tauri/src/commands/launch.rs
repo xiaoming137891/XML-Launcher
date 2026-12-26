@@ -30,13 +30,9 @@ pub(crate) mod preparation;
 use preparation::{Phase, Session};
 pub(crate) use preparation::{is_cancelled, track_batch, track_files};
 
-fn estimate_memory(version: &str) -> Option<preferences::MemoryEstimate> {
+fn estimate_memory(game_dir: Option<&Path>) -> Option<preferences::MemoryEstimate> {
     let available = preferences::available_mb()?;
-    let mods = if version.is_empty() {
-        0
-    } else {
-        preferences::enabled_mods(&util::version_dir(version).join("mods"))
-    };
+    let mods = game_dir.map_or(0, |dir| preferences::enabled_mods(&dir.join("mods")));
     Some(preferences::estimate(available, mods))
 }
 
@@ -47,7 +43,8 @@ pub async fn preview_launch_memory(version: String) -> ApiResp<preferences::Memo
             return ApiResp::err(err.code, err.msg);
         }
     }
-    match estimate_memory(&version) {
+    let dir = (!version.is_empty()).then(|| super::profile::instance_game_dir(&version));
+    match estimate_memory(dir.as_deref()) {
         Some(estimate) => ApiResp::ok(estimate),
         None => ApiResp::err(500, "无法读取 Windows 可用内存"),
     }
@@ -206,15 +203,42 @@ pub struct LaunchPlan {
     window_title: Option<Vec<u16>>,
 }
 
+fn set_game_dir(game: &mut Vec<String>, game_dir: &Path) {
+    // The selected data directory must win over duplicates in version JSON or
+    // advanced launch arguments, for both flag syntaxes.
+    let mut skip_value = false;
+    game.retain(|arg| {
+        if std::mem::take(&mut skip_value) && !arg.starts_with("--") {
+            return false;
+        }
+        if arg == "--gameDir" {
+            skip_value = true;
+            return false;
+        }
+        !arg.starts_with("--gameDir=")
+    });
+    game.extend(["--gameDir".to_owned(), game_dir.to_string_lossy().into_owned()]);
+}
+
+#[test]
+fn launch_uses_one_managed_game_dir_without_discarding_other_options() {
+    let mut args = [
+        "--gameDir", "original", "--version", "1.20.1", "--gameDir=override",
+        "--gameDir", "--fullscreen",
+    ].map(str::to_owned).to_vec();
+    set_game_dir(&mut args, Path::new(r"D:\游戏 根目录"));
+    assert_eq!(args, ["--version", "1.20.1", "--fullscreen", "--gameDir", r"D:\游戏 根目录"]);
+}
+
 fn build_plan(
     merged: &Value,
     version: &str,
     settings: &crate::models::Settings,
     profile: &super::profile::Profile,
+    game_dir: PathBuf,
 ) -> AppResult<LaunchPlan> {
     let mc_dir = util::game_dir();
-    let version_dir = util::version_dir(version);
-    util::ensure_dir(&version_dir)?;
+    util::ensure_dir(&game_dir)?;
     let lib_root = mc_dir.join("libraries");
     let natives = mc_dir.join("natives").join(version);
     util::ensure_dir(&natives)?;
@@ -277,8 +301,6 @@ fn build_plan(
         ),
     };
 
-    // gameDir 按规范固定为 versions/<版本名>/（版本隔离）
-    let game_dir = version_dir.clone();
     let mut map: HashMap<&str, String> = HashMap::new();
     map.insert("auth_player_name", player.clone());
     map.insert("version_name", version.to_string());
@@ -373,7 +395,6 @@ fn build_plan(
     ensure_flag(&mut game, "--uuid", &uuid);
     ensure_flag(&mut game, "--accessToken", &token);
     ensure_flag(&mut game, "--version", version);
-    ensure_flag(&mut game, "--gameDir", &game_dir.to_string_lossy());
     ensure_flag(&mut game, "--assetsDir", &assets_root.to_string_lossy());
     ensure_flag(&mut game, "--assetIndex", &asset_index_id);
     ensure_flag(&mut game, "--userType", &user_type);
@@ -386,6 +407,7 @@ fn build_plan(
         .is_some_and(|args| args.iter().any(|arg|arg.to_string().contains("--quickPlayMultiplayer")));
     profile.extra_args(&mut game, supports_quick_play);
     game.extend(split_options(&settings.game_args)?);
+    set_game_dir(&mut game, &game_dir);
     args.extend(game);
 
     // Java 路径
@@ -542,8 +564,8 @@ unsafe fn start_process(
     Ok((pi.hProcess, pi.dwProcessId))
 }
 
-fn latest_crash_report(version: &str) -> Option<String> {
-    let dir = util::version_dir(version).join("crash-reports");
+fn latest_crash_report(game_dir: &Path) -> Option<String> {
+    let dir = game_dir.join("crash-reports");
     let mut best: Option<(std::path::PathBuf, std::time::SystemTime)> = None;
     if let Ok(rd) = std::fs::read_dir(&dir) {
         for e in rd.flatten() {
@@ -575,7 +597,10 @@ pub async fn launch_game(app: AppHandle, version: String) -> ApiResp<GameState> 
             return Err(AppError::param("游戏已在运行中"));
         }
         version::check_name(&version)?;
-        let profile = super::profile::read(&version);
+        let root = util::game_dir();
+        let version_dir = root.join("versions").join(&version);
+        let profile = super::profile::read_from_version_dir(&version_dir);
+        let game_dir = profile.game_dir(&root, &version_dir);
         let kind=util::current_account().map(|a|a.kind).unwrap_or_else(||"offline".into());
         if !profile.login_mode.is_empty() && profile.login_mode!=kind {
             return Err(AppError::param(if profile.login_mode=="microsoft" {"此版本仅允许正版登录，请先选择微软账号"}else{"此版本设置为离线登录，请先切换账号"}));
@@ -610,7 +635,7 @@ pub async fn launch_game(app: AppHandle, version: String) -> ApiResp<GameState> 
         };
         session.advance(Phase::Options)?;
         let memory = if settings.auto_memory && profile.memory_mb.is_none() {
-            estimate_memory(&version)
+            estimate_memory(Some(game_dir))
         } else {
             None
         };
@@ -623,7 +648,7 @@ pub async fn launch_game(app: AppHandle, version: String) -> ApiResp<GameState> 
         };
         preferences::resolve(&mut settings, &profile, &runtime, memory, size);
         settings.java_path = runtime.path;
-        let plan = build_plan(&merged, &version, &settings, &profile)?;
+        let plan = build_plan(&merged, &version, &settings, &profile, game_dir.to_path_buf())?;
         // Only commit first-run preferences once cancellation can no longer win.
         session.advance(Phase::Starting)?;
         if settings.first_launch_chinese {
@@ -670,7 +695,7 @@ pub async fn launch_game(app: AppHandle, version: String) -> ApiResp<GameState> 
         // 退出监听线程
         let app3 = app2.clone();
         let hval = handle as usize;
-        let version_for_wait = version.clone();
+        let game_dir_for_wait = plan.working_dir;
         let title = plan.window_title;
         std::thread::spawn(move || {
             unsafe {
@@ -707,7 +732,7 @@ pub async fn launch_game(app: AppHandle, version: String) -> ApiResp<GameState> 
                     }
                 }
                 let crash_report = if st.crashed {
-                    latest_crash_report(&version_for_wait)
+                    latest_crash_report(&game_dir_for_wait)
                 } else {
                     None
                 };

@@ -11,6 +11,7 @@
   import HomeNotice from '$lib/components/HomeNotice.svelte';
   import SmallAction from '$lib/components/SmallAction.svelte';
   import { home } from '$lib/stores/home';
+  import { area, blocks, type Grid } from '$lib/home-grid';
   import { foldLayout } from '$lib/motion';
   import { onMount, onDestroy, tick } from 'svelte';
   import { goto } from '$app/navigation';
@@ -68,6 +69,10 @@
   }
   const launchOnRight = $derived($home.layout.side === 'right');
   const homeColumns = $derived(launchOnRight ? ['library', 'launch'] : ['launch', 'library']);
+  const grid = $derived($home.layout.blocks);
+  function readingOrder(layout: Grid) {
+    return [...blocks].sort((a, b) => layout[a].y - layout[b].y || layout[a].x - layout[b].x);
+  }
 
   const initialAccount = get(currentAccount);
   let loginKind = $state(initialAccount?.kind === 'microsoft' ? 'microsoft' : 'offline');
@@ -333,8 +338,7 @@
 
 </script>
 
-{#snippet launchPanel()}
-  <aside class="pcl-sidebar launch-left" class:launchOnRight aria-label="登录与启动">
+{#snippet accountPanel()}
     <div class="login-kinds" use:slideSelection>
       <button class:chosen={loginKind === 'microsoft'} aria-pressed={loginKind === 'microsoft'}
         disabled={busy} onclick={() => (loginKind = 'microsoft')}>
@@ -389,6 +393,9 @@
         </button>
       {/if}
     </div>
+{/snippet}
+
+{#snippet launchPanel()}
     <div class="launch-actions">
       {#if selectedObj && !running}
         <div class="current">
@@ -438,11 +445,10 @@
         </div>
       {/if}
     </div>
-  </aside>
 {/snippet}
 
 {#snippet libraryPanel()}
-  <section class="pcl-pane" aria-label="主页">
+  <section class="pcl-pane" aria-label="主页" style:grid-area={grid && area(grid.library)}>
     <header class="library-head" use:foldLayout={false}>
       <div>
         <h1>{versionCount ? '我的版本' : '开始游戏'}</h1>
@@ -485,25 +491,42 @@
         onSelect={(v) => selectVersion(v.name)}
         onLaunch={selectAndLaunch}
         onChangeIcon={(v) => (iconTarget = v)}
-      >
-        {#snippet actions(v)}
-          {#if v.name === selected}
-            <button class="btn-icon" title="检查完整性" aria-label="检查完整性" onclick={repair}
-              disabled={repairing || running || busy || installing}><NavIcon name="check" size={15} /></button>
-            <button class="btn-icon" title="打开 Mod 文件夹" aria-label="打开 Mod 文件夹"
-              onclick={openVersionFolder}><NavIcon name="folder" size={15} /></button>
-          {/if}
-        {/snippet}
-      </VersionList>
+        selectedTools={() => [
+          { id: 'check', icon: 'check', label: '检查完整性', disabled: repairing || running || busy || installing, run: repair },
+          { id: 'folder', icon: 'folder', label: '打开 Mod 文件夹', run: openVersionFolder }
+        ]}
+      />
     {/if}
   </section>
 {/snippet}
 
-<div class="pcl-split" style:--launch-width={$home.layout.width === null ? undefined : $home.layout.width + '%'}>
-  {#each homeColumns as column (column)}
-    {#if column === 'launch'}{@render launchPanel()}{:else}{@render libraryPanel()}{/if}
-  {/each}
-</div>
+{#if grid}
+  <div class="pcl-split home-grid">
+    {#each readingOrder(grid) as id (id)}
+      {#if id === 'library'}
+        {@render libraryPanel()}
+      {:else}
+        <aside class="pcl-sidebar launch-left" aria-label={id === 'account' ? '账号' : '启动区'}
+          style:grid-area={area(grid[id])}>
+          {#if id === 'account'}{@render accountPanel()}{:else}{@render launchPanel()}{/if}
+        </aside>
+      {/if}
+    {/each}
+  </div>
+{:else}
+  <div class="pcl-split" style:--launch-width={$home.layout.width === null ? undefined : $home.layout.width + '%'}>
+    {#each homeColumns as column (column)}
+      {#if column === 'launch'}
+        <aside class="pcl-sidebar launch-left" class:launchOnRight aria-label="登录与启动">
+          {@render accountPanel()}
+          {@render launchPanel()}
+        </aside>
+      {:else}
+        {@render libraryPanel()}
+      {/if}
+    {/each}
+  </div>
+{/if}
 
 <VersionIconPicker version={iconTarget} onClose={() => (iconTarget = null)} onChanged={refreshVersions} />
 
@@ -531,6 +554,33 @@
   }
   .launch-left.launchOnRight { margin-inline: 0 var(--space-pane); }
   .launch-left > * { flex-shrink: 0; }
+  .home-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: repeat(12, minmax(0, 1fr));
+    padding: 6px var(--space-pane) var(--space-pane);
+    gap: var(--section-gap);
+  }
+  .home-grid .launch-left {
+    margin: 0;
+    max-height: none;
+    align-self: stretch;
+    justify-content: safe center;
+    padding: min(var(--panel-pad), 1.15vw);
+  }
+  .home-grid .current { border: 0; padding-top: 0; }
+  .home-grid .pcl-pane { padding: var(--space-xs); }
+  .home-grid .library-head { flex: none; }
+  /* The glass backing canvas extends beyond the visible controls. Keep its
+     extra pixels out of the sidebar's scrollable range. */
+  .version-buttons:has(:global([data-xml-glass])) { overflow: clip; overflow-clip-margin: 8px; }
+  @media (max-width: 850px) {
+    .home-grid { display: flex; flex-direction: column; overflow: auto; }
+    .home-grid .launch-left, .home-grid .pcl-pane { flex: none; overflow: visible; }
+  }
+  @container (max-width: 250px) {
+    .login-kinds button { padding-inline: var(--space-xs); gap: var(--space-xs); }
+  }
   .current {
     display: grid;
     gap: var(--space-sm);
@@ -592,6 +642,14 @@
   @container (max-width: 12em) {
     .login.identity { grid-template-columns: minmax(0,1fr); justify-items: center; }
     .identity .manage-account { justify-self: center; }
+  }
+  @container (max-width: 265px) {
+    .home-grid .launch-actions { gap: var(--space-xs); }
+    .home-grid .current { gap: 0; padding-bottom: 0; }
+    .home-grid .metadata span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .home-grid .version-buttons button { min-width: calc(4em + 6px); font-size: var(--fs-label); }
+    .home-grid .login.identity { grid-template-columns: 48px minmax(0, 1fr); justify-items: stretch; }
+    .home-grid .manage-account { justify-self: start; }
   }
   .player-name { font-size: var(--fs-heading); font-weight: 600; max-width: 100%; }
   .manage-account { font-size: var(--fs-label); }

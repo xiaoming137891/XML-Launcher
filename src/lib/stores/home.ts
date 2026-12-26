@@ -2,6 +2,7 @@ import { get, writable } from 'svelte/store';
 import { call, CMD } from '$lib/api';
 import { hint } from './hint';
 import { MORE_ITEMS } from './nav';
+import { defaultLayout, type HomeLayout } from '$lib/home-grid';
 
 export const DOWNLOAD_TABS = [
   { k: 'vanilla', t: '原版游戏' },
@@ -24,9 +25,6 @@ export const sidebarGroups = [
   { title: '更多', items: MORE_ITEMS.filter(item => item.href !== '/logs') }
 ];
 
-export type HomeLayout = { side: 'left' | 'right'; width: number | null };
-export const layoutLimits = { min: 24, max: 42, standard: 26 };
-export const defaultLayout = (): HomeLayout => ({ side: 'left', width: null });
 export type Home = { hidden: string[]; title: string; text: string; url: string; layout: HomeLayout };
 export const defaults = (): Home => ({ hidden: [], title: '', text: '', url: '', layout: defaultLayout() });
 export const home = writable<Home>(defaults());

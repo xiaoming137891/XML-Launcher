@@ -5,7 +5,7 @@ use crate::{
     util,
 };
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::{fs, path::{Path, PathBuf}};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -21,13 +21,24 @@ pub struct Profile {
     pub window_title: String,
     pub login_mode: String,
     pub disable_mod_updates: bool,
+    /// False by default so existing profiles keep their isolated data.
+    #[serde(skip_serializing_if = "is_false")]
+    pub shared_game_dir: bool,
     pub java_path: String,
     pub jvm_args: String,
     pub game_args: String,
     pub server: String,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 impl Profile {
+    pub(super) fn game_dir<'a>(&self, root: &'a Path, version_dir: &'a Path) -> &'a Path {
+        if self.shared_game_dir { root } else { version_dir }
+    }
+
     fn validate(&self) -> AppResult<()> {
         if self.window_title.encode_utf16().count() > 100
             || self.window_title.chars().any(char::is_control)
@@ -119,26 +130,55 @@ impl Profile {
 }
 
 pub(super) fn path(name: &str) -> PathBuf {
-    let key = util::version_dir(name).to_string_lossy().to_lowercase();
+    profile_path(&util::version_dir(name))
+}
+
+fn profile_path(version_dir: &Path) -> PathBuf {
+    let key = version_dir.to_string_lossy().to_lowercase();
     util::launcher_dir()
         .join("instances")
         .join(format!("{:x}.json", md5::compute(key.as_bytes())))
 }
 pub(super) fn read(name: &str) -> Profile {
-    fs::read(path(name))
+    read_from_version_dir(&util::version_dir(name))
+}
+
+pub(super) fn read_from_version_dir(version_dir: &Path) -> Profile {
+    read_path(&profile_path(version_dir))
+}
+
+fn read_path(path: &Path) -> Profile {
+    fs::read(path)
         .ok()
         .and_then(|v| serde_json::from_slice(&v).ok())
         .unwrap_or_default()
 }
 
+fn write_profile(path: &Path, profile: &Profile) -> AppResult<()> {
+    // Readers should see either the previous directory choice or the new one.
+    let other = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let result = util::write_json(&other, profile).and_then(|_| fs::rename(&other, path).map_err(Into::into));
+    if result.is_err() {
+        let _ = fs::remove_file(&other);
+    }
+    result
+}
+
+/// Storage for Minecraft's mutable data only. Version JSON/JAR, installation,
+/// rename and deletion must still use the instance's own version directory.
+pub(super) fn instance_game_dir(name: &str) -> PathBuf {
+    let root = util::game_dir();
+    let version_dir = root.join("versions").join(name);
+    let profile = read_from_version_dir(&version_dir);
+    profile.game_dir(&root, &version_dir).to_path_buf()
+}
+
 #[tauri::command]
 pub fn save_instance_profile(version: String, mut profile: Profile) -> ApiResp<()> {
     let result = (|| {
-        if version.contains(['\\', '/', ':'])
-            || !util::version_dir(&version)
-                .join(format!("{version}.json"))
-                .is_file()
-        {
+        super::version::check_name(&version)?;
+        let version_dir = util::version_dir(&version);
+        if !version_dir.join(format!("{version}.json")).is_file() {
             return Err(AppError::param("版本不存在，请刷新列表"));
         }
         profile.description = profile.description.trim().to_owned();
@@ -160,16 +200,25 @@ pub fn save_instance_profile(version: String, mut profile: Profile) -> ApiResp<(
                 return Err(AppError::param("请浏览并选择已有的 java.exe 或 javaw.exe"));
             }
         }
-        let path = path(&version);
-        if profile == Profile::default() {
-            if path.exists() {
-                fs::remove_file(path)?;
+        let path = profile_path(&version_dir);
+        super::launch::preparation::with_version_status(&version, |preparing| {
+            let previous = read_path(&path);
+            if profile.shared_game_dir != previous.shared_game_dir
+                && (preparing
+                    || super::launch::running_version().to_lowercase() == version.to_lowercase()
+                    || super::version::is_installing(&version))
+            {
+                return Err(AppError::param("请在此版本退出游戏或完成安装后切换版本隔离"));
             }
-        } else {
-            util::ensure_dir(path.parent().unwrap())?;
-            util::write_json(&path, &serde_json::json!(profile))?;
-        }
-        Ok(())
+            if profile == Profile::default() {
+                if path.exists() {
+                    fs::remove_file(path)?;
+                }
+            } else {
+                write_profile(&path, &profile)?;
+            }
+            Ok(())
+        })
     })();
     to_resp(result)
 }
@@ -181,6 +230,7 @@ mod tests {
     fn old_profiles_keep_the_original_title_and_new_titles_are_single_line() {
         let mut p: Profile = serde_json::from_str(r#"{"favorite":true}"#).unwrap();
         assert!(p.favorite && p.window_title.is_empty());
+        assert!(!p.shared_game_dir);
         p.window_title = "世界".repeat(50);
         p.validate().unwrap();
         assert_eq!(serde_json::from_slice::<Profile>(&serde_json::to_vec(&p).unwrap()).unwrap(), p);
@@ -188,6 +238,23 @@ mod tests {
             p.window_title = title;
             assert!(p.validate().is_err());
         }
+    }
+
+    #[test]
+    fn shared_mode_is_explicit_and_keeps_the_version_path_separate() {
+        let root = Path::new(r"D:\测试游戏");
+        let first = root.join("versions").join("One");
+        let second = root.join("versions").join("Two");
+        let old: Profile = serde_json::from_str("{}").unwrap();
+        let mut shared: Profile = serde_json::from_str(r#"{"shared_game_dir":true}"#).unwrap();
+        assert_eq!(old.game_dir(root, &first), first);
+        assert_eq!(shared.game_dir(root, &first), root);
+        assert_eq!(shared.game_dir(root, &second), root);
+        let serialized = serde_json::to_vec(&shared).unwrap();
+        assert!(serde_json::from_slice::<Profile>(&serialized).unwrap().shared_game_dir);
+        shared.shared_game_dir = false;
+        assert_eq!(shared.game_dir(root, &second), second);
+        assert!(serde_json::to_value(&shared).unwrap().get("shared_game_dir").is_none());
     }
 
     #[test]

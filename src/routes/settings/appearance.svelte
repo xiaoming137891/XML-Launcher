@@ -4,6 +4,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { arrowFocus } from '$lib/motion';
   import MyCard from '$lib/components/MyCard.svelte';
+  import SmallAction from '$lib/components/SmallAction.svelte';
   import HomeLayoutEditor from './HomeLayoutEditor.svelte';
   import HomeSettings from './HomeSettings.svelte';
   import Confirm from '$lib/components/Confirm.svelte';
@@ -464,8 +465,8 @@
   <div class="stack">
     <MyCard title="主题配色">
       {#snippet actions()}
-        <button class="btn btn-text" disabled={!previousTheme} onclick={undoTheme}>撤销切换</button>
-        <button class="btn btn-secondary btn-sm" disabled={!theme.enabled} onclick={restoreOriginal}>恢复默认配色</button>
+        <SmallAction label="撤销切换" disabled={!previousTheme} onclick={undoTheme} />
+        <SmallAction label="恢复默认配色" disabled={!theme.enabled} onclick={restoreOriginal} />
       {/snippet}
       <div class="seg category-seg" role="group" aria-label="配色系列" use:slideSelection use:arrowFocus={'horizontal'}>
         <button class:active={browsingCategory === 'solid'} aria-pressed={browsingCategory === 'solid'}
@@ -686,7 +687,7 @@
 
     <MyCard title="文字样式" subtitle={`${theme.typography.fontSize} px · 字体、字重和颜色`} collapsible collapsed>
       <div class="row wrap">
-        <button class="btn btn-secondary btn-sm" onclick={autoContrast}>自动匹配背景</button>
+        <SmallAction label="自动匹配背景" onclick={autoContrast} />
         <button class="btn btn-text" onclick={() => setTextTone('dark')}>深色文字</button>
         <button class="btn btn-text" onclick={() => setTextTone('light')}>浅色文字</button>
         <button class="btn btn-text" onclick={resetTextColors}>跟随预设</button>

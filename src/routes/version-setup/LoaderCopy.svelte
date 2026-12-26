@@ -19,12 +19,13 @@
   let pending = $state(false);
   let mods = $state(false);
   let worlds = $state(false);
+  const shared = $derived(target.profile?.shared_game_dir ?? false);
   let request = 0;
 
   async function choose(next: string) {
     const id = ++request;
     kind = next;
-    mods = next === target.loader && next !== 'vanilla';
+    mods = !shared && next === target.loader && next !== 'vanilla';
     versions = [];
     error = '';
     release = '';
@@ -44,7 +45,7 @@
   async function create() {
     if (disabled || busy || pending || !name.trim() || (kind !== 'vanilla' && !release)) return;
     const source = target.name;
-    const args = { version: source, name: name.trim(), loader: kind, loaderVersion: release, mods, worlds };
+    const args = { version: source, name: name.trim(), loader: kind, loaderVersion: release, mods: mods && !shared, worlds: worlds && !shared };
     const id = progressHint('正在为 ' + source + ' 创建独立副本…');
     busy = true;
     open = false;
@@ -70,7 +71,11 @@
 
 <Modal {open} title="更换加载器并新建副本" width={510} onClose={() => { open = false; request++; }}>
   <div class="fields">
-    <p>保留 {target.name} 原文件。副本使用 Minecraft {target.game_version}，复制 ZIP 资源包和光影，首次启动时补齐游戏资源。</p>
+    {#if shared}
+      <p>副本使用 Minecraft {target.game_version}，在独立目录中运行。共享目录里的资源包、光影、Mod 与存档保留在原处。</p>
+    {:else}
+      <p>保留 {target.name} 原文件。副本使用 Minecraft {target.game_version}，复制 ZIP 资源包和光影，首次启动时补齐游戏资源。</p>
+    {/if}
     <label>副本名称<input class="input" maxlength="80" bind:value={name} /></label>
     <label>加载器<select class="select" value={kind} onchange={e => choose(e.currentTarget.value)}>
       {#each kinds as [id, label]}<option value={id}>{label}</option>{/each}
@@ -84,13 +89,15 @@
         {#each versions as v}<option value={v.version}>{v.version}{v.stable ? '' : ' · 测试版'}</option>{/each}
       </select></label>
     {/if}
-    {#if kind === target.loader && kind !== 'vanilla'}
-      <label class="toggle"><input type="checkbox" role="switch" use:slideSwitch bind:checked={mods} />复制 Mod 和常见配置</label>
-    {:else if target.mods}
-      <p>切换加载器类型后，需要重新安装兼容的 Mod。</p>
+    {#if !shared}
+      {#if kind === target.loader && kind !== 'vanilla'}
+        <label class="toggle"><input type="checkbox" role="switch" use:slideSwitch bind:checked={mods} />复制 Mod 和常见配置</label>
+      {:else if target.mods}
+        <p>切换加载器类型后，需要重新安装兼容的 Mod。</p>
+      {/if}
+      <label class="toggle"><input type="checkbox" role="switch" use:slideSwitch bind:checked={worlds} />复制存档</label>
+      {#if worlds}<p>打开副本里的存档前，请先确认所需的 Mod 均已安装。</p>{/if}
     {/if}
-    <label class="toggle"><input type="checkbox" role="switch" use:slideSwitch bind:checked={worlds} />复制存档</label>
-    {#if worlds}<p>打开副本里的存档前，请先确认所需的 Mod 均已安装。</p>{/if}
   </div>
   {#snippet footer()}
     <button class="btn btn-secondary" onclick={() => { open = false; request++; }}>取消</button>

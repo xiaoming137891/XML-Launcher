@@ -6,18 +6,26 @@
   } from '$lib/gesture';
   import { defaultSkinDataUrl } from '$lib/skin-utils';
 
-  import type { SkinAppearance } from '$lib/skin-scene';
+  import type { SkinAppearance, SkinVoxelStatus } from '$lib/skin-scene';
+  import type { SkinModel, SkinModelChoice } from '$lib/skin-pixels';
 
   type SkinScene = ReturnType<typeof import('$lib/skin-scene').createSkinScene>;
 
   interface Props {
     skin?: string;
     cape?: string;
-    model?: 'classic' | 'slim' | string;
+    model?: SkinModelChoice;
     autoRotate?: boolean;
+    voxelized?: boolean;
+    preserveOuter?: boolean;
+    onModel?(model: SkinModel): void;
+    onVoxelStatus?(status: SkinVoxelStatus | null): void;
   }
 
-  let { skin = '', cape = '', model = 'classic', autoRotate = true }: Props = $props();
+  let {
+    skin = '', cape = '', model = 'classic', autoRotate = true,
+    voxelized = false, preserveOuter = false, onModel, onVoxelStatus
+  }: Props = $props();
 
   let host = $state<HTMLDivElement | null>(null);
   let loading = $state(true);
@@ -59,11 +67,15 @@
     const load = new AbortController();
     const appearance: SkinAppearance = {
       skin: skin || defaultSkinDataUrl(),
-      cape,
-      model: model === 'slim' ? 'slim' : 'classic'
+      cape, model, preserveOuter
     };
     void updateAppearance(scene, appearance, load.signal);
     return () => load.abort();
+  });
+
+  $effect(() => {
+    if (scene) scene.setVoxelized(voxelized);
+    else if (failed && voxelized) onVoxelStatus?.('unavailable');
   });
 
   onMount(async () => {
@@ -74,7 +86,11 @@
       if (disposed) return;
       const preview = createSkinScene({
         distance: HOME.distance,
-        pixelRatio: Math.min(window.devicePixelRatio || 1, 2)
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+        onVoxelStatus(status) {
+          onVoxelStatus?.(status);
+          invalidate();
+        }
       });
       scene = preview;
       preview.rotation.set(HOME.pitch, HOME.yaw, 0);
@@ -248,7 +264,8 @@
     loading = true;
     failed = '';
     try {
-      await preview.setAppearance(appearance, signal);
+      const resolved = await preview.setAppearance(appearance, signal);
+      if (resolved && !disposed && !signal.aborted) onModel?.(resolved);
     } catch (error) {
       if (!disposed && !signal.aborted) failed = error instanceof Error ? error.message : String(error);
     } finally {

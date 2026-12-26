@@ -11,6 +11,10 @@
   import Modal from '$lib/components/Modal.svelte';
   import LoadingSpinner from '$lib/components/LoadingSpinner.svelte';
   import OptiFabric from './OptiFabric.svelte';
+  import {
+    channelOf, collectGameVersions, compareGameVersionDesc, compatibleInstances,
+    pickProjectFile, projectFileList, projectFilePage
+  } from './project-files';
   import { slideSwitch } from '$lib/fluid-controls';
   import { open, save } from '@tauri-apps/plugin-dialog';
   import { join } from '@tauri-apps/api/path';
@@ -92,7 +96,7 @@
   let sourceTouched = false;
 
   // 原版 / 加载器
-  let remote = $state<RemoteVersion[]>([]);
+  let remote = $state.raw<RemoteVersion[]>([]);
   let remoteLoading = $state(false);
   let remoteReqId = 0;
   let remoteLoaded = $state(false);
@@ -110,7 +114,7 @@
 
   // 搜索 / 浏览
   let query = $state('');
-  let hits = $state<SearchHit[]>([]);
+  let hits = $state.raw<SearchHit[]>([]);
   let searchStatus = $state<'idle' | 'loading' | 'error' | 'ok'>('idle');
   let searchError = $state('');
   let searched = $state('');
@@ -121,6 +125,7 @@
   const pageCount = $derived(Math.ceil(totalHits / pageSize));
   let browseGame = $state('');
   let browseLoader = $state('');
+  let browsePreview = $state(false);
   let category = $state('');
   let order = $state('');
   type Category = {id:string;name:string;slug:string};
@@ -176,13 +181,13 @@
   let selectedPv = $state.raw<ProjectVersion | null>(null);
   let versionFilter = $state('all');
   let fileQuery = $state('');
+  let showTestFiles = $state(false);
   const filesPerPage = 40;
   let filePage = $state(1);
   let curseforgeNext = $state<number | null>(null);
   let curseforgeLoading = $state(false);
   let curseforgeError = $state('');
   let modTarget = $state('');
-  let choosingModTarget = $state(false);
   let collapsedGroups = $state<Record<string, boolean>>({});
   let detailReq = 0;
   let modpackVersionName = $state('');
@@ -208,6 +213,7 @@
   let mcmodError = $state('');
   let mcmodReq = 0;
   const mcmodCache = new Map<string, McmodInfo>();
+  const mcmodCacheLimit = 24;
 
   // 依赖 / 覆盖确认
   let depOpen = $state(false);
@@ -244,21 +250,13 @@
     return groups;
   });
   const releases = $derived(versionGroups[0].versions);
-  const listedVersions = $derived(tab === 'mod' ? remote : releases);
-  const latest = $derived.by(() => {
-    const release = releases[0];
-    const snapshot = versionGroups[1].versions[0];
-    return versionGroups.filter((group, i) => {
-      if (i === 0) return !!release;
-      if (i === 1) return snapshot && (!release || Date.parse(snapshot.release_time) > Date.parse(release.release_time));
-      return false;
-    });
-  });
+  const listedVersions = $derived(tab === 'mod' && browsePreview ? remote : releases);
+  const latest = $derived(releases.length ? versionGroups.slice(0, 1) : []);
   const selectedIcon = $derived(selectedRemote
     ? versionGroups.find((g) => g.versions.some((v) => v.id === selectedRemote?.id))?.icon || 'Grass'
     : 'Grass');
   const installedGames = $derived(new Set($versions.flatMap((v) => [v.game_version, v.name])));
-  let folded = $state([true, true, true, true]);
+  let folded = $state([false, true, true, true]);
   const sortedLoaderVersions = $derived(
     [...loaderVersions].sort((a, b) => Number(b.stable) - Number(a.stable))
   );
@@ -268,42 +266,21 @@
     TABS.findIndex((item) => item.k === tab)
   ]);
   const detailKind = $derived(detail?.project_type || tab);
-  const detailGameVersions = $derived(collectGameVersions(detailVersions));
-  const matchingFiles = $derived.by(() => {
-    const words = fileQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return detailKind === 'mod' && words.length ? detailVersions.filter(pv => {
-      const text = [pv.name, pv.version_number, pv.filename, ...pv.game_versions].join(' ').toLowerCase();
-      return words.every(word => text.includes(word));
-    }) : detailVersions;
-  });
-  const detailGroups = $derived.by(() => {
-    const groups = groupProjectVersions(matchingFiles, versionFilter);
-    if (detailKind === 'modpack') {
-      for (const group of groups) group.items.sort((a,b) => Number(b.version_type === 'release') - Number(a.version_type === 'release'));
-    }
-    return groups;
-  });
-  const detailFileCount = $derived(detailGroups.reduce((count, group) => count + group.items.length, 0));
+  const detailGameVersions = $derived(collectGameVersions(detailVersions, detailKind === 'mod'));
+  const fileList = $derived(projectFileList(detailVersions, {
+    kind: detailKind, filter: versionFilter, query: fileQuery, showTests: showTestFiles
+  }));
+  const detailGroups = $derived(fileList.groups);
+  const detailFileCount = $derived(fileList.count);
+  const testsAvailable = $derived(fileList.testsAvailable);
   const detailPages = $derived(Math.ceil(detailFileCount / filesPerPage));
-  const shownGroups = $derived.by(() => {
-    if (detailKind !== 'mod') return detailGroups;
-    const start = (filePage - 1) * filesPerPage;
-    const end = start + filesPerPage;
-    let offset = 0;
-    return detailGroups.flatMap(group => {
-      const first = offset;
-      offset += group.items.length;
-      if (offset <= start || first >= end) return [];
-      return [{ key: group.key, items: group.items.slice(Math.max(start - first, 0), end - first) }];
-    });
-  });
-  const compatibleModTargets = $derived(detailKind === 'mod' && selectedPv ? $versions.filter(version =>
-    !version.installing && version.loader !== 'vanilla' && !!version.loader &&
-    selectedPv?.game_versions.some(mc => mc.toLowerCase() === version.game_version.toLowerCase()) &&
-    selectedPv?.loaders.some(loader => loader.toLowerCase() === version.loader.toLowerCase())) : []);
-  const modInstallTarget = $derived(compatibleModTargets.find(v => v.name === modTarget));
+  const shownGroups = $derived(detailKind === 'mod' ? projectFilePage(detailGroups, filePage, filesPerPage) : detailGroups);
+  const compatibleModTargets = $derived(
+    detailKind === 'mod' && selectedPv ? compatibleInstances(selectedPv, $versions) : []
+  );
+  const modInstallTarget = $derived(compatibleModTargets.find(v => v.name === modTarget) ?? compatibleModTargets[0]);
   const detailLatest = $derived(latestPublished(detailVersions));
-  const detailMcSummary = $derived(mcRangeLabel(detailVersions));
+  const detailMcSummary = $derived(mcRangeLabel(detailGameVersions));
   const detailLoaderSummary = $derived(loaderSummaryLabel(detailVersions, detailKind));
   const installNeedsTarget = $derived(detailKind !== 'modpack' && detailKind !== 'mod' && !targetName);
 
@@ -336,6 +313,7 @@
   onDestroy(() => {
     if (searchTimer) clearTimeout(searchTimer);
     detailReq++;
+    mcmodReq++;
   });
 
   let requestedVersion: string | null = null;
@@ -414,6 +392,7 @@
     }
     category = ''; order = '';
     browseGame = next === 'modpack' || next === 'mod' ? '' : targetMc || '';
+    browsePreview = false;
     browseLoader = '';
     void loadPopular();
   }
@@ -427,6 +406,7 @@
   function resetSearch() {
     category = ''; order = '';
     browseGame = '';
+    browsePreview = false;
     browseLoader = '';
     contentSource = 'modrinth';
     void loadPopular();
@@ -453,6 +433,14 @@
     hardResetSearch();
     if (normalize(query)) await runSearch(normalize(query));
     else await loadPopular();
+  }
+
+  function setBrowsePreview(value: boolean) {
+    browsePreview = value;
+    if (!value && browseGame && !releases.some(v => v.id === browseGame)) {
+      browseGame = '';
+      void changeBrowseFilter();
+    }
   }
 
   async function changeBrowseFilter() {
@@ -635,6 +623,8 @@
     depLoading = false;
     detail = null;
     detailVersions = [];
+    mcmodReq++;
+    mcmod = null;
     resetFileBrowser();
     selectedPv = null;
     detailError = '';
@@ -707,89 +697,6 @@
     }
   }
 
-  function isGameVersionLike(v: string): boolean {
-    const s = v.trim();
-    return /^\d+(\.\d+)+([-_ ][\w.∞ -]+)?$/i.test(s) || /^\d{2}w\d{2}[\w∞-]+$/i.test(s) ||
-      /^[abc]\d[\w.-]*$/i.test(s) || /^(?:rd|in|inf)-\d+$/i.test(s);
-  }
-
-  function isSnapshotVersion(v: string): boolean {
-    return /^\d{2}w\d{2}[a-z]$/i.test(v.trim());
-  }
-
-  function versionRank(v: string): number[] | null {
-    const s = v.trim();
-    if (/^\d+(\.\d+)*$/.test(s)) return s.split('.').map(Number);
-    const m = /^(\d{2})w(\d{2})[a-z]$/i.exec(s);
-    return m ? [2000 + Number(m[1]), Number(m[2])] : null;
-  }
-
-  function compareGameVersionDesc(a: string, b: string): number {
-    if (isSnapshotVersion(a) !== isSnapshotVersion(b)) {
-      return isSnapshotVersion(a) ? 1 : -1;
-    }
-    const ka = versionRank(a);
-    const kb = versionRank(b);
-    if (ka && kb) {
-      const n = Math.max(ka.length, kb.length);
-      for (let i = 0; i < n; i++) {
-        const diff = (kb[i] ?? 0) - (ka[i] ?? 0);
-        if (diff !== 0) return diff;
-      }
-      return 0;
-    }
-    if (ka) return -1;
-    if (kb) return 1;
-    return b.localeCompare(a, 'en', { numeric: true });
-  }
-
-  function collectGameVersions(list: ProjectVersion[]): string[] {
-    const set = new Set<string>();
-    for (const pv of list) {
-      for (const gv of pv.game_versions) {
-        if ((detailKind === 'mod' && gv.trim()) || isGameVersionLike(gv)) set.add(gv);
-      }
-    }
-    return [...set].sort(compareGameVersionDesc);
-  }
-
-  function primaryGameVersion(pv: ProjectVersion): string {
-    const versions = pv.game_versions.filter(gv => detailKind === 'mod' ? !!gv.trim() : isGameVersionLike(gv)).sort(compareGameVersionDesc);
-    return versions[0] || '其他';
-  }
-
-  function byPublishedDesc(a: ProjectVersion, b: ProjectVersion): number {
-    const ta = Date.parse(a.date_published) || 0;
-    const tb = Date.parse(b.date_published) || 0;
-    if (ta !== tb) return tb - ta;
-    return (b.version_number || b.name).localeCompare(a.version_number || a.name, 'en', { numeric: true });
-  }
-
-  function groupProjectVersions(
-    list: ProjectVersion[],
-    filter: string
-  ): Array<{ key: string; items: ProjectVersion[] }> {
-    if (filter && filter !== 'all') {
-      const items = list.filter(
-        (pv) => (detailKind !== 'mod' && pv.game_versions.length === 0) || pv.game_versions.includes(filter)
-      );
-      return items.length ? [{ key: filter, items: [...items].sort(byPublishedDesc) }] : [];
-    }
-    const map = new Map<string, ProjectVersion[]>();
-    for (const pv of list) {
-      const key = primaryGameVersion(pv);
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(pv);
-    }
-    return [...map.entries()]
-      .map(([key, items]) => ({ key, items: items.sort(byPublishedDesc) }))
-      .sort((a, b) => {
-        if (a.key === '其他') return 1;
-        if (b.key === '其他') return -1;
-        return compareGameVersionDesc(a.key, b.key);
-      });
-  }
-
   function latestPublished(list: ProjectVersion[]): string {
     let best = '';
     let bestTime = 0;
@@ -803,8 +710,7 @@
     return best;
   }
 
-  function mcRangeLabel(list: ProjectVersion[]): string {
-    const versions = collectGameVersions(list);
+  function mcRangeLabel(versions: string[]): string {
     if (versions.length === 0) return 'Minecraft';
     if (versions.length === 1) return `MC ${versions[0]}`;
     return `MC ${versions[versions.length - 1]} – ${versions[0]}`;
@@ -852,13 +758,6 @@
     const releases = versions.filter((v) => /^\d+(\.\d+)+$/.test(v)).sort(compareGameVersionDesc);
     if (!releases.length) return versions[0];
     return releases.length > 1 ? releases[releases.length - 1] + ' ~ ' + releases[0] : releases[0];
-  }
-
-  function channelOf(pv: ProjectVersion): 'release' | 'beta' | 'alpha' {
-    const type = (pv.version_type || 'release').toLowerCase();
-    if (type.includes('alpha')) return 'alpha';
-    if (type.includes('beta')) return 'beta';
-    return 'release';
   }
 
   function channelLabel(pv: ProjectVersion): string {
@@ -947,6 +846,7 @@
 
   function closeDetail() {
     detailReq++;
+    mcmodReq++;
     if (pendingIntent) pendingIntent.cancelled = true;
     pendingIntent = null;
     overwriteIntent = null;
@@ -954,6 +854,7 @@
     depLoading = false;
     detail = null;
     detailVersions = [];
+    mcmod = null;
     resetFileBrowser();
     selectedPv = null;
     detailError = '';
@@ -967,18 +868,23 @@
     }
   }
 
-  function preferredFile(files: ProjectVersion[]) {
-    return (detailKind === 'modpack' ? files.find(pv => pv.version_type === 'release') : null) ?? files[0] ?? null;
+  function selectFile(file: ProjectVersion | null) {
+    selectedPv = file;
+    if (detailKind === 'mod') modTarget = modInstallTarget?.name ?? '';
+  }
+
+  function syncSelectedFile() {
+    selectFile(pickProjectFile(shownGroups, selectedPv, detailKind === 'mod' || detailKind === 'modpack'));
   }
 
   function resetFileBrowser() {
     fileQuery = '';
+    showTestFiles = false;
     filePage = 1;
     curseforgeNext = null;
     curseforgeLoading = false;
     curseforgeError = '';
     modTarget = '';
-    choosingModTarget = false;
   }
 
   async function loadCurseforgeFiles(req: number, hit: SearchHit, initialIndex: number) {
@@ -1000,13 +906,15 @@
           seen.add(file.id);
           return true;
         });
-        if (nextIndex !== null && (nextIndex <= index || !files.length)) {
+        if (nextIndex !== null && (!Number.isInteger(nextIndex) || nextIndex <= pageIndex)) {
           throw Error('CurseForge 重复返回同一页文件');
         }
-        const firstPage = detailVersions.length === 0;
-        detailVersions = [...detailVersions, ...files];
-        curseforgeNext = index = nextIndex;
-        if (firstPage || (!selectedPv && files.length)) selectGameVersion(versionFilter);
+        if (files.length) {
+          detailVersions = [...detailVersions, ...files];
+          syncSelectedFile();
+        }
+        index = nextIndex;
+        curseforgeNext = nextIndex;
         detailLoading = false;
       }
     } catch (e) {
@@ -1094,7 +1002,7 @@
   }
 
   function retryDetail() {
-    if (!detail) return;
+    if (!detail || detailLoading || curseforgeLoading) return;
     const req = ++detailReq;
     void fetchDetailVersions(req, detail, detail.project_type || tab);
   }
@@ -1102,21 +1010,24 @@
   function selectGameVersion(v: string) {
     versionFilter = v;
     filePage = 1;
-    const groups = groupProjectVersions(matchingFiles, v);
-    const items = groups.flatMap(g => g.items);
-    if (!items.some(pv => pv.id === selectedPv?.id)) selectedPv = preferredFile(items);
-    void tick().then(() => {
-      const chosen = document.querySelector<HTMLElement>('.version-chip.active');
-      const track = chosen?.parentElement;
-      if (chosen && track) track.scrollLeft = chosen.offsetLeft - (track.clientWidth - chosen.offsetWidth) / 2;
-    });
-    collapsedGroups = detailKind === 'mod' ? {} : Object.fromEntries(groups.map((group, i) => [group.key,
-      i !== 0 && !group.items.some(pv => pv.id === selectedPv?.id)]));
+    syncSelectedFile();
+    if (detailKind === 'mod') {
+      collapsedGroups = {};
+    } else {
+      void tick().then(() => {
+        const chosen = pane.querySelector<HTMLElement>('.version-chip.active');
+        const track = chosen?.parentElement;
+        if (chosen && track) track.scrollLeft = chosen.offsetLeft - (track.clientWidth - chosen.offsetWidth) / 2;
+      });
+      collapsedGroups = Object.fromEntries(detailGroups.map((group, i) => [group.key,
+        i !== 0 && !group.items.some(pv => pv.id === selectedPv?.id)]));
+    }
   }
 
   function changeFilePage(next: number) {
     filePage = next;
     collapsedGroups = {};
+    syncSelectedFile();
     void tick().then(() => pane.querySelector('.version-toolbar')?.scrollIntoView({ block: 'start' }));
   }
 
@@ -1131,6 +1042,8 @@
     const req = ++mcmodReq;
     const cached = mcmodCache.get(key);
     if (cached) {
+      mcmodCache.delete(key);
+      mcmodCache.set(key, cached);
       mcmod = cached;
       mcmodLoading = false;
       return;
@@ -1143,6 +1056,10 @@
       if (req !== mcmodReq) return;
       if (r.code === 200 && r.data) {
         mcmodCache.set(key, r.data);
+        if (mcmodCache.size > mcmodCacheLimit) {
+          const oldest = mcmodCache.keys().next().value;
+          if (oldest !== undefined) mcmodCache.delete(oldest);
+        }
         mcmod = r.data;
       } else {
         mcmodError = `MC百科查询失败：${r.msg || '未知错误'}`;
@@ -1168,7 +1085,8 @@
     }
     const target = kind === 'mod' ? instance?.name : targetName;
     if (!target) {
-      hint('error', '请先在主页选择一个游戏版本，再安装该文件');
+      hint('error', kind === 'mod' ? '请从文件详情中选择兼容实例'
+        : '请先在主页选择一个游戏版本，再安装该文件');
       return;
     }
     if (kind === 'datapack' && world) {
@@ -1294,7 +1212,8 @@
         if (projectType === 'datapack') {
           hint('success', '数据包已下载到 saves，请移入对应存档的 datapacks 文件夹');
         } else {
-          hint('success', `已安装 ${n} 个文件到 ${target}`);
+          const shared = $versions.find(v => v.name === target)?.profile?.shared_game_dir;
+          hint('success', `已安装 ${n} 个文件到${shared ? '共享游戏目录' : ' ' + target}`);
         }
         if (data?.warnings?.length) hint('info', data.warnings[0]);
         pendingIntent = null;
@@ -1341,7 +1260,7 @@
     if (!detail || !selectedPv || savingMod || installingKey) return;
     const { project_id: projectId, source = 'modrinth' } = detail;
     const { id: fileId, filename } = selectedPv;
-    const target = compatibleModTargets[0]?.name;
+    const target = modInstallTarget?.name;
     savingMod = true;
     try {
       let directory = await call<string>(CMD.getModSaveDirectory, { target: target ?? null });
@@ -1360,14 +1279,8 @@
     }
   }
 
-  function openModTargets() {
-    modTarget = compatibleModTargets.length === 1 ? compatibleModTargets[0].name : '';
-    choosingModTarget = true;
-  }
-
   function installIntoChosenInstance() {
-    if (!selectedPv || !modInstallTarget) return;
-    choosingModTarget = false;
+    if (!selectedPv || !modInstallTarget || savingMod || installingKey || depOpen) return;
     startInstall(selectedPv, modInstallTarget);
   }
 
@@ -1599,7 +1512,7 @@
           </MyCard>
           {#each versionGroups as group, i (group.label)}
             {#if group.versions.length}
-              <MyCard title={group.label} collapsible bind:collapsed={folded[i]} padded={false}>
+              <MyCard title={group.label} subtitle={`${group.versions.length} 个版本`} collapsible bind:collapsed={folded[i]} padded={false}>
                 <div class="game-list">
                   {#each group.versions as v (v.id)}
                     {@render gameRow(v, group.icon)}
@@ -1652,6 +1565,14 @@
                 </select>
               {/if}
             </div>
+            {#if tab === 'mod'}
+              <span aria-hidden="true"></span>
+              <label class="preview-choice">
+                <input type="checkbox" checked={browsePreview}
+                  onchange={e => setBrowsePreview(e.currentTarget.checked)} />
+                在版本筛选中显示预览版和旧版
+              </label>
+            {/if}
             {#if tab !== 'mod'}
               <span>{tab === 'modpack' ? '安装' : '目标'}</span>
               <span class="target truncate" title={tab === 'modpack' ? '安装为独立版本' : targetName}>
@@ -1864,18 +1785,30 @@
       </div>
     {:else if detailKind === 'mod'}
       {#if selectedPv}
-        <div class="target-note" class:bad={!compatibleModTargets.length}>
+        <div class="target-note" class:bad={!modInstallTarget}>
           <NavIcon name="version" size={15} />
-          {#if compatibleModTargets.length}
-            <span>找到 {compatibleModTargets.length} 个兼容的本机实例</span>
+          {#if modInstallTarget}
+            <label for="mod-install-target">兼容实例</label>
+            <select class="select mod-target-select" id="mod-install-target" aria-describedby="mod-target-hint"
+              value={modInstallTarget.name} onchange={e => modTarget = e.currentTarget.value}
+              disabled={savingMod || !!installingKey || depOpen}>
+              {#each compatibleModTargets as v (v.name)}
+                <option value={v.name}>{v.name} · MC {v.game_version} · {loaderLabel(v.loader)}</option>
+              {/each}
+            </select>
+            <span class="mod-target-hint" id="mod-target-hint">
+              {modInstallTarget.profile?.shared_game_dir
+                ? '默认保存到共享 mods 目录。安装后，使用共享目录的其他实例也会读取此文件。'
+                : '默认保存到该实例的 mods 目录。下载时可更改保存位置。'}
+            </span>
           {:else}
-            <span>未找到兼容的本机实例，可以直接下载文件。</span>
+            <span>未找到兼容实例。仍可下载文件，默认打开系统下载目录。</span>
           {/if}
         </div>
       {/if}
     {:else if detailKind === 'datapack' && targetName}
       <div class="target-note">
-        <label for="pack-world">{targetName} · 目标存档</label>
+        <label for="pack-world">{targetName} · {targetObj?.profile?.shared_game_dir ? '共享存档' : '目标存档'}</label>
         <select class="select" id="pack-world" bind:value={world}>
           <option value="">仅下载到 saves 文件夹</option>
           {#each worlds as item}<option value={item}>{item}</option>{/each}
@@ -1886,7 +1819,7 @@
       <div class="target-note" class:bad={!targetName}>
         <NavIcon name="version" size={15} />
         {#if targetName}
-          将安装到 <b>{targetName}</b>
+          将安装到 <b>{targetObj?.profile?.shared_game_dir ? '共享游戏目录' : targetName}</b>
           <span class="target-meta">MC {targetMc || '未知'} · {targetLoader ? loaderLabel(targetLoader) : '原版/任意'}</span>
         {:else}
           请先选择一个游戏版本，再安装{detailKind === 'resourcepack' ? '资源包' : detailKind === 'shader' ? '光影' : '文件'}。
@@ -1904,6 +1837,11 @@
           </select>
           <input type="search" class="input" aria-label="搜索版本或文件名" placeholder="搜索版本或文件名"
             value={fileQuery} oninput={e => { fileQuery = e.currentTarget.value; selectGameVersion(versionFilter); }} />
+          <label class="preview-choice test-choice">
+            <input type="checkbox" checked={showTestFiles}
+              onchange={e => { showTestFiles = e.currentTarget.checked; selectGameVersion(versionFilter); }} />
+            显示测试文件
+          </label>
         </div>
       {:else}
         <div class="version-chips" use:slideSelection use:arrowFocus={'horizontal'}>
@@ -1941,16 +1879,20 @@
       <div class="detail-error" role="alert">
         <div class="empty-title">读取版本列表失败</div>
         <div class="empty-sub">{detailError}</div>
-        <button class="btn btn-secondary" onclick={retryDetail}>重试</button>
+        <SmallAction label="重试" onclick={retryDetail} />
       </div>
     {:else if detailGroups.length === 0}
       <div class="empty-state compact">
-        <div class="empty-title">没有可用的下载文件</div>
+        <div class="empty-title">{testsAvailable && !showTestFiles ? '没有匹配的正式文件' : '没有可用的下载文件'}</div>
+        {#if testsAvailable && !showTestFiles}
+          <p class="empty-sub">仍可开启「显示测试文件」查看 Beta 和 Alpha 文件。</p>
+        {:else}
         <div class="empty-sub">
           {fileQuery.trim() ? '没有匹配的版本或文件名' : versionFilter !== 'all'
             ? '当前游戏版本没有匹配文件，试试切换到“全部”'
             : '该资源暂时没有可下载文件，请稍后重试'}
         </div>
+        {/if}
       </div>
     {:else}
       <div class="project-groups">
@@ -1977,7 +1919,7 @@
                     class="project-version"
                     class:selected={selectedPv?.id === pv.id}
                     aria-pressed={selectedPv?.id === pv.id}
-                    onclick={() => (selectedPv = pv)}
+                    onclick={() => selectFile(pv)}
                   >
                     <img class="channel" src={channelIcon(pv)} width="28" height="28" alt={channelLabel(pv)} />
                     <span class="version-content">
@@ -2038,16 +1980,14 @@
     </span>
     <SmallAction label="返回" onclick={closeDetail} />
     {#if detailKind === 'modpack'}
-      <button class="btn btn-secondary" onclick={savePack}
-        disabled={!selectedPv || !!installingKey || savingPack} title="保存原始整合包，不安装游戏">
-        <NavIcon name="download" size={15} />{savingPack ? '下载中…' : '仅下载'}
-      </button>
+      <SmallAction icon="download" label={savingPack ? '下载中…' : '仅下载'} onclick={savePack}
+        disabled={!selectedPv || !!installingKey || savingPack} />
     {/if}
     {#if detailKind === 'mod'}
-      <SmallAction label={installingKey ? '安装中…' : '安装到实例'} onclick={openModTargets}
-        disabled={!compatibleModTargets.length || !!installingKey || savingMod} />
+      <SmallAction label={installingKey ? '安装中…' : '安装到实例'} onclick={installIntoChosenInstance}
+        disabled={!modInstallTarget || !!installingKey || savingMod || depOpen} />
       <button class="btn btn-primary" onclick={saveMod}
-        disabled={!selectedPv || !/\.jar$/i.test(selectedPv.filename) || !!installingKey || savingMod}>
+        disabled={!selectedPv || !/\.jar$/i.test(selectedPv.filename) || !!installingKey || savingMod || depOpen}>
         {savingMod ? '下载中…' : '下载文件'}
       </button>
     {:else}
@@ -2066,21 +2006,6 @@
     {/if}
   </div>
 {/snippet}
-
-<Modal open={choosingModTarget} title="安装 Mod 到实例" width={460} onClose={() => choosingModTarget = false}>
-  <label class="mod-install-target">选择兼容实例
-    <select class="select" bind:value={modTarget}>
-      <option value="">请选择</option>
-      {#each compatibleModTargets as v (v.name)}
-        <option value={v.name}>{v.name} · MC {v.game_version} · {loaderLabel(v.loader)}</option>
-      {/each}
-    </select>
-  </label>
-  {#snippet footer()}
-    <SmallAction label="取消" onclick={() => choosingModTarget = false} />
-    <button class="btn btn-primary" disabled={!modInstallTarget || !!installingKey} onclick={installIntoChosenInstance}>安装</button>
-  {/snippet}
-</Modal>
 
 <!-- 依赖确认 -->
 <Modal open={depOpen} title="依赖检查" width={560} onClose={cancelDependencies}>
@@ -2398,7 +2323,10 @@
   .detail-footer .btn { flex: none; }
   .file-filters { display: flex; flex: 1; flex-wrap: wrap; gap: var(--space-sm); min-width: 0; }
   .file-filters > * { flex: 1 1 10em; min-width: 0; }
-  .mod-install-target { display: grid; gap: var(--space-sm); }
+  .preview-choice { display: flex; align-items: center; gap: var(--space-xs); font-size: var(--fs-caption); }
+  .file-filters > .test-choice { flex: 0 0 auto; min-height: 32px; }
+  .mod-target-select { flex: 1 1 15em; min-width: 0; }
+  .mod-target-hint { flex: 1 0 100%; }
   .file-list-status, .file-pagination { display: flex; align-items: center; justify-content: center; gap: var(--space-sm); }
   .file-list-status { flex-wrap: wrap; color: var(--text-dim); }
   .version-chips { display: flex; align-items: center; gap: 3px; flex: 1; min-width:0; overflow-x: auto; padding: 3px; scrollbar-width: thin; }

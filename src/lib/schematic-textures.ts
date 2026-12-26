@@ -10,8 +10,8 @@ const stale = new Set<string>();
 const generations = new Map<string, number>();
 let missingUrl = '';
 
-function cacheKey(version: string, id: string): string {
-  return `${version}\0${id}`;
+function cacheKey(version: string, runtime: string, id: string): string {
+  return `${version}\0${runtime}\0${id}`;
 }
 
 function missingSet(id: string): BlockTextureSet {
@@ -62,16 +62,15 @@ export function baseBlockId(stateId: string): string {
 export async function loadBlockTextures(
   version: string,
   ids: string[],
-  refresh = false
+  runtime = ''
 ): Promise<Map<string, BlockTextureSet>> {
-  if (refresh) clearTextureMemory(version);
   const generation = generations.get(version);
   const result = new Map<string, BlockTextureSet>();
   const wanted: string[] = [];
   for (const id of new Set(ids)) {
     const clean = id.trim();
     if (!clean || result.has(clean)) continue;
-    const key = cacheKey(version, clean);
+    const key = cacheKey(version, runtime, clean);
     const hit = memory.get(key);
     if (hit) {
       result.set(clean, hit);
@@ -98,7 +97,7 @@ export async function loadBlockTextures(
   }
   for (const id of wanted) {
     const set = byId.get(id) ?? missingSet(id);
-    const key = cacheKey(version, id);
+    const key = cacheKey(version, runtime, id);
     if (byId.has(id)) {
       if (memory.size >= 4096) memory.clear();
       memory.set(key, set);
@@ -112,7 +111,7 @@ export async function loadBlockTextures(
 export function clearTextureMemory(version: string): void {
   stale.add(version);
   generations.set(version, (generations.get(version) ?? 0) + 1);
-  const prefix = cacheKey(version, '');
+  const prefix = `${version}\0`;
   for (const key of memory.keys()) {
     if (key.startsWith(prefix)) memory.delete(key);
   }

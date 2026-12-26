@@ -80,7 +80,8 @@
         if (!ver) { hint('error','请先选择一个游戏版本再导入资源'); return; }
         const r = await call<string>(CMD.importResource,{version:ver,folder:kind.data,path:file});
         if (r.code === 200) {
-          hint('success','已导入到 ' + ver + '/' + kind.data + '：' + r.data);
+          const label = kind.data === 'shaderpacks' ? '光影' : '资源包';
+          hint('success', `已导入到「${ver}」使用的${label}文件夹：${r.data}`);
           window.dispatchEvent(new CustomEvent('library-updated'));
         } else hint('error',r.msg);
         return;
@@ -97,20 +98,22 @@
       }
       const r = await call<string>(CMD.importJar, { path: file, targetVersion: ver });
       if (r.code === 200) {
-        hint('success', `已导入到 ${ver}/mods：${r.data}`);
+        hint('success', `已导入到「${ver}」使用的 Mod 文件夹：${r.data}`);
         await refreshVersions();
         window.dispatchEvent(new CustomEvent('library-updated'));
       } else hint('error', `导入失败：${r.msg}`);
       return;
     }
-    if (lower.endsWith('.litematica') || lower.endsWith('.schematic')) {
+    if (/\.(?:litematic|litematica|schem|schematic|nbt)$/.test(lower)) {
       if (!ver) {
         hint('error', '请先选择一个游戏版本');
         return;
       }
       const r = await call<string>(CMD.importSchematic, { path: file, version: ver });
-      if (r.code === 200) hint('success', `原理图已放入 ${ver}/schematics：${r.data}`);
-      else hint('error', `原理图导入失败：${r.msg}`);
+      if (r.code === 200) {
+        hint('success', `已导入到「${ver}」使用的投影文件夹：${r.data}`);
+        window.dispatchEvent(new CustomEvent('library-updated'));
+      } else hint('error', `投影导入失败：${r.msg}`);
       return;
     }
     if (lower.endsWith('.png')) {
@@ -121,7 +124,7 @@
       }
       return;
     }
-    hint('info', '仅支持拖入 .jar / .mrpack / .zip / .litematica / .schematic / .png');
+    hint('info', '可拖入 Mod、整合包、资源包、光影、数据包、投影或皮肤 PNG 文件');
   }
 
   onMount(() => {

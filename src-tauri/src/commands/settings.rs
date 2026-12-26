@@ -2,7 +2,6 @@
 use crate::error::{to_resp, ApiResp, AppResult};
 use crate::models::{LanWorld, Settings};
 use crate::util;
-use std::fs;
 use tokio::net::UdpSocket;
 use std::path::PathBuf;
 use std::process::Command;
@@ -104,15 +103,15 @@ pub fn open_path(path: String) -> ApiResp<()> {
 
 #[tauri::command]
 pub fn open_version_dir(version: String) -> ApiResp<()> {
-    to_resp(reveal(&util::version_dir(&version)))
+    to_resp(super::library::owned_version_dir(&version).and_then(|dir| reveal(&dir)))
 }
 
 #[tauri::command]
 pub fn open_mods_dir(version: String) -> ApiResp<()> {
-    to_resp(reveal(&util::version_dir(&version).join("mods")))
+    to_resp(super::library::runtime_folder(&version, "mods").and_then(|dir| reveal(&dir)))
 }
 
-/// 打开版本目录下的指定文件夹（严格白名单，避免任意路径访问）
+/// 打开实例当前使用的游戏子目录。
 #[tauri::command]
 pub fn open_version_folder(version: String, folder: String) -> ApiResp<()> {
     let allowed = [
@@ -129,10 +128,10 @@ pub fn open_version_folder(version: String, folder: String) -> ApiResp<()> {
     if !allowed.contains(&folder.as_str()) {
         return ApiResp::err(400, "不支持的目录类型");
     }
-    to_resp(reveal(&util::version_dir(&version).join(folder)))
+    to_resp(super::library::runtime_folder(&version, &folder).and_then(|dir| reveal(&dir)))
 }
 
-/// 拖拽导入 .litematica / .schematic 到 versions/<版本>/schematics
+/// 拖拽导入 .litematic / .schematic 到游戏目录下的 schematics。
 #[tauri::command]
 pub fn import_schematic(path: String, version: String) -> ApiResp<String> {
     let r = (|| -> AppResult<String> {
@@ -145,17 +144,17 @@ pub fn import_schematic(path: String, version: String) -> ApiResp<String> {
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_lowercase();
-        if ext != "litematica" && ext != "schematic" {
-            return Err(crate::error::AppError::param("仅支持 .litematica / .schematic"));
+        if !matches!(ext.as_str(), "litematic" | "litematica" | "schem" | "schematic" | "schematica" | "nbt") {
+            return Err(crate::error::AppError::param("不支持的投影文件格式"));
         }
-        let dir = util::version_dir(&version).join("schematics");
+        let dir = super::library::writable_folder(&version, "schematics")?;
         util::ensure_dir(&dir)?;
         let name = src
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("schematic.litematica")
             .to_string();
-        fs::copy(&src, dir.join(&name))?;
+        super::library::copy_new(&src, &dir.join(&name))?;
         Ok(name)
     })();
     to_resp(r)
@@ -200,7 +199,6 @@ pub async fn scan_lan_worlds() -> ApiResp<Vec<LanWorld>> {
 /// 初始化版本目录骨架（mods/config/saves/...）
 #[tauri::command]
 pub fn ensure_version_dirs(version: String) -> ApiResp<()> {
-    let base = util::version_dir(&version);
     let dirs = [
         "mods",
         "config",
@@ -208,15 +206,16 @@ pub fn ensure_version_dirs(version: String) -> ApiResp<()> {
         "resourcepacks",
         "shaderpacks",
         "schematics",
+        "screenshots",
         "logs",
         "crash-reports",
     ];
-    let mut r: AppResult<()> = Ok(());
-    for d in dirs {
-        r = util::ensure_dir(&base.join(d));
-        if r.is_err() {
-            break;
+    let result = (|| {
+        for folder in dirs {
+            let path = super::library::runtime_folder(&version, folder)?;
+            util::ensure_dir(&path)?;
         }
-    }
-    to_resp(r)
+        Ok(())
+    })();
+    to_resp(result)
 }

@@ -558,9 +558,11 @@ pub fn get_local_versions() -> ApiResp<Vec<LocalVersion>> {
 }
 
 pub fn local_versions() -> AppResult<Vec<LocalVersion>> {
-    let dir = util::game_dir().join("versions");
+    let root = util::game_dir();
+    let dir = root.join("versions");
     util::ensure_dir(&dir)?;
     let mut out: Vec<LocalVersion> = Vec::new();
+    let mut shared_mods = None;
     for entry in fs::read_dir(&dir)?.flatten() {
         if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
             continue;
@@ -617,17 +619,21 @@ pub fn local_versions() -> AppResult<Vec<LocalVersion>> {
         let (jar_name, jar_path) = client_jar_path(&name, &vjson);
         let has_jar = jar_path.is_file();
         let size = util::file_size(&jar_path);
-        let mods_dir = vdir.join("mods");
-        let mods = fs::read_dir(&mods_dir)
-            .map(|rd| {
-                rd.flatten()
-                    .filter(|e| {
-                        let n = e.file_name().to_string_lossy().to_lowercase();
-                        n.ends_with(".jar") || n.ends_with(".jar.disabled")
-                    })
-                    .count()
+        let profile = super::profile::read_from_version_dir(&vdir);
+        let game_dir = profile.game_dir(&root, &vdir);
+        let count_mods = || {
+            fs::read_dir(game_dir.join("mods")).map_or(0, |rd| {
+                rd.flatten().filter(|e| {
+                    let n = e.file_name().to_string_lossy().to_lowercase();
+                    n.ends_with(".jar") || n.ends_with(".jar.disabled")
+                }).count()
             })
-            .unwrap_or(0);
+        };
+        let mods = if profile.shared_game_dir {
+            *shared_mods.get_or_insert_with(count_mods)
+        } else {
+            count_mods()
+        };
         let kind = vjson
             .get("type")
             .and_then(|v| v.as_str())
@@ -635,7 +641,10 @@ pub fn local_versions() -> AppResult<Vec<LocalVersion>> {
             .unwrap_or("release")
             .to_string();
         out.push(LocalVersion {
-            profile: super::profile::read(&name),
+            game_dir: game_dir.to_string_lossy().into_owned(),
+            version_dir: vdir.to_string_lossy().into_owned(),
+            root_dir: root.to_string_lossy().into_owned(),
+            profile,
             name: name.clone(),
             id,
             game_version,
@@ -1428,22 +1437,15 @@ fn point_dependents_to(old_name: &str, new_name: &str) {
 
 #[tauri::command]
 pub fn delete_version(version: String) -> ApiResp<()> {
-    let dir = util::version_dir(&version);
     let r = (|| -> AppResult<()> {
-        check_name(&version)?;
-        if dir.is_symlink() || !dir.join(format!("{version}.json")).is_file() {
-            return Err(AppError::param("版本目录无效或缺少版本配置，请先核对目录"));
-        }
-        if !dir.exists() {
-            return Err(AppError::param(format!("版本 {} 不存在", version)));
-        }
+        let dir = super::library::owned_version_dir(&version)?;
         if is_installing(&version) {
             return Err(AppError::param("该版本正在安装，完成后再删除"));
         }
         if launch::is_launching() {
             return Err(AppError::param("游戏正在启动/校验，请稍后再删除版本"));
         }
-        if launch::running_version() == version {
+        if launch::running_version().eq_ignore_ascii_case(&version) {
             return Err(AppError::param("该版本正在运行，请先退出游戏"));
         }
         let dependents = dependent_versions(&version);
@@ -1454,6 +1456,8 @@ pub fn delete_version(version: String) -> ApiResp<()> {
                 dependents.join("、")
             )));
         }
+        // The version owns its installation directory. A shared runtime root is never
+        // used as a deletion target, even when this is the only version using it.
         fs::remove_dir_all(&dir)?;
         let _ = fs::remove_file(super::profile::path(&version));
         let _ = fs::remove_dir_all(util::game_dir().join("natives").join(&version));
@@ -1474,21 +1478,18 @@ pub fn rename_version(old_name: String, new_name: String) -> ApiResp<String> {
         if new_name == old_name {
             return Ok(new_name);
         }
-        let old_dir = util::version_dir(&old_name);
+        let old_dir = super::library::owned_version_dir(&old_name)?;
         let new_dir = util::version_dir(&new_name);
-        if old_dir.is_symlink() || !old_dir.join(format!("{old_name}.json")).is_file() {
-            return Err(AppError::param("原版本不存在"));
-        }
         if is_installing(&old_name) {
             return Err(AppError::param("该版本正在安装，完成后再重命名"));
         }
         if launch::is_launching() {
             return Err(AppError::param("游戏正在启动/校验，请稍后再重命名版本"));
         }
-        if launch::running_version() == old_name {
+        if launch::running_version().eq_ignore_ascii_case(&old_name) {
             return Err(AppError::param("该版本正在运行，请先退出游戏"));
         }
-        if new_dir.exists() {
+        if new_dir.symlink_metadata().is_ok() {
             return Err(AppError::param("目标版本名已存在"));
         }
         if old_dir.join(format!("{new_name}.json")).exists() || old_dir.join(format!("{new_name}.jar")).exists() {

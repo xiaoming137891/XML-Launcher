@@ -8,6 +8,7 @@
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import NavIcon from '$lib/components/NavIcon.svelte';
   import MyCard from '$lib/components/MyCard.svelte';
+  import SmallAction from '$lib/components/SmallAction.svelte';
   import AccountAvatar from '$lib/components/AccountAvatar.svelte';
   import SkinPreview from '$lib/SkinPreview.svelte';
   import { call, CMD } from '$lib/api';
@@ -15,6 +16,8 @@
   import { currentAccount, hint } from '$lib/stores/app';
   import { defaultSkinDataUrl, randomSkinDataUrl } from '$lib/skin-utils';
   import { createSkinThumbnails } from '$lib/skin-thumbnails';
+  import type { SkinModel, SkinModelChoice } from '$lib/skin-pixels';
+  import type { SkinVoxelStatus } from '$lib/skin-scene';
 
   type SkinMode = 'random-steve' | 'random-alex' | 'official' | 'local';
 
@@ -23,7 +26,7 @@
     name: string;
     data: string;
     slimData?: string;
-    model: 'classic' | 'slim';
+    model: SkinModelChoice;
     kind: 'default' | 'local';
     file?: string;
   }
@@ -33,7 +36,9 @@
   let capes = $state<CapeEntry[]>([]);
   let currentSkin = $state('');
   let cape = $state('');
-  let model = $state<'classic' | 'slim'>('classic');
+  let modelChoice = $state<SkinModelChoice>('classic');
+  let detectedModel = $state<SkinModel | null>(null);
+  const model = $derived(modelChoice === 'auto' ? detectedModel ?? 'classic' : modelChoice);
   let mode = $state<SkinMode>('local');
   let selectedId = $state('');
   let selectedSkinFile = $state('');
@@ -41,6 +46,9 @@
   let renameValue = $state('');
   const reduced = new MediaQuery('(prefers-reduced-motion: reduce)');
   let autoRotate = $state(false);
+  let voxelized = $state(false);
+  let preserveOuter = $state(false);
+  let voxelStatus = $state<SkinVoxelStatus | null>(null);
   let dragOver = $state(false);
   let importing = $state(false);
   let savingLibrary = $state(false);
@@ -96,7 +104,7 @@
         id: `local:${s.file}`,
         name: s.name || '未命名皮肤',
         data: s.data,
-        model: 'classic',
+        model: 'auto',
         kind: 'local',
         file: s.file
       });
@@ -176,7 +184,8 @@
   function applyAccountSkin(data: AccountSkin) {
     accountSkin = data;
     currentSkin = data.skin || defaultSkinDataUrl();
-    model = data.model === 'slim' ? 'slim' : 'classic';
+    modelChoice = data.model === 'slim' ? 'slim' : 'classic';
+    detectedModel = null;
     cape = data.cape || '';
     selectedSkinFile = data.skin_file || '';
     selectedCapeFile = data.cape_file || '';
@@ -218,8 +227,9 @@
   async function chooseMode(next: SkinMode) {
     if (next === 'random-steve' || next === 'random-alex') {
       changePreview();
-      model = next === 'random-alex' ? 'slim' : 'classic';
-      currentSkin = randomSkinDataUrl(model);
+      modelChoice = next === 'random-alex' ? 'slim' : 'classic';
+      detectedModel = null;
+      currentSkin = randomSkinDataUrl(modelChoice);
       selectedSkinFile = '';
       selectedId = '';
       renameValue = '';
@@ -256,21 +266,22 @@
   }
 
   function selectSkin(entry: SkinEntry) {
-    changePreview();
-    selectedId = `local:${entry.file}`;
-    selectedSkinFile = entry.file;
-    currentSkin = entry.data;
-    renameValue = entry.name;
-    mode = 'local';
+    selectLibraryItem({
+      id: `local:${entry.file}`, kind: 'local', file: entry.file,
+      name: entry.name, data: entry.data, model: 'auto'
+    });
   }
 
   function selectLibraryItem(item: LibraryItem) {
     changePreview();
+    if (selectedId !== item.id || mode !== 'local') {
+      modelChoice = item.model;
+      detectedModel = null;
+    }
     selectedId = item.id;
     selectedSkinFile = item.kind === 'local' ? item.file || '' : '';
-    model = item.model;
     currentSkin =
-      item.model === 'slim' && item.slimData ? item.slimData : item.data;
+      modelChoice === 'slim' && item.slimData ? item.slimData : item.data;
     renameValue = item.kind === 'local' ? item.name : '';
     mode = 'local';
   }
@@ -292,9 +303,9 @@
     cards[targets[e.key]]?.focus();
   }
 
-  function setPreviewModel(next: 'classic' | 'slim') {
+  function setPreviewModel(next: SkinModelChoice) {
     changePreview();
-    model = next;
+    modelChoice = next;
     if (selectedItem?.kind === 'default') {
       currentSkin =
         next === 'slim' && selectedItem.slimData
@@ -440,20 +451,24 @@
     }
   }
 
-  async function useLibraryItem(item: LibraryItem, forcedModel?: 'classic' | 'slim') {
+  async function useLibraryItem(item: LibraryItem, forcedModel?: SkinModel) {
     if (!account) {
       hint('info', '请先在设置中添加账号');
       return;
     }
     if (applying) return;
     const revision = previewRevision;
-    const targetModel = forcedModel || (item.kind === 'default' ? item.model : model);
+    const accountId = account.id;
     applying = true;
     try {
+      const targetModel = forcedModel ?? (modelChoice === 'auto' && !detectedModel
+        ? await import('$lib/skin-pixels').then(({ inspectSkinModel }) => inspectSkinModel(item.data))
+        : model);
+      if (!mounted || revision !== previewRevision || account?.id !== accountId) return;
       const r =
         item.kind === 'default'
           ? await call<AccountSkin>(CMD.applySkinData, {
-              accountId: account.id,
+              accountId,
               data:
                 targetModel === 'slim' && item.slimData ? item.slimData : item.data,
               model: targetModel,
@@ -461,7 +476,7 @@
               name: item.name
             })
           : await call<AccountSkin>(CMD.applySkin, {
-              accountId: account.id,
+              accountId,
               file: item.file || '',
               model: targetModel,
               cape: selectedCapeFile,
@@ -471,7 +486,6 @@
       if (r.code === 200 && r.data) {
         await refreshLibrary();
         if (revision === previewRevision) {
-          model = targetModel;
           applyAccountSkin(r.data);
         }
         notifySkinUpdated();
@@ -482,6 +496,8 @@
       } else {
         hint('error', r.msg || '应用皮肤失败');
       }
+    } catch (error) {
+      hint('error', `无法识别皮肤型号。${error instanceof Error ? error.message : ''}`);
     } finally {
       applying = false;
     }
@@ -581,7 +597,7 @@
       return;
     }
     if (selectedItem) {
-      await useLibraryItem(selectedItem, model);
+      await useLibraryItem(selectedItem);
       return;
     }
     hint('error', '请先从皮肤库选择或导入一个皮肤');
@@ -618,17 +634,25 @@
     <div class="preview-col">
       <MyCard title="皮肤预览">
         {#snippet actions()}
-          <div class="models" use:slideSelection>
-            <button aria-pressed={model === 'classic'} onclick={() => setPreviewModel('classic')}>Steve</button>
-            <button aria-pressed={model === 'slim'} onclick={() => setPreviewModel('slim')}>Alex</button>
+          <div class="models" role="group" aria-label="皮肤手臂模型" use:slideSelection>
+            {#if selectedItem?.kind === 'local'}
+              <button aria-pressed={modelChoice === 'auto'} onclick={() => setPreviewModel('auto')}>自动</button>
+            {/if}
+            <button aria-pressed={modelChoice === 'classic'} onclick={() => setPreviewModel('classic')}>Steve</button>
+            <button aria-pressed={modelChoice === 'slim'} onclick={() => setPreviewModel('slim')}>Alex</button>
           </div>
         {/snippet}
         <div class="preview-stage" title="拖动或方向键旋转，滚轮或加减键缩放，Home 键重置视角">
-          <SkinPreview bind:this={preview} skin={currentSkin} cape={cape} model={model} autoRotate={autoRotate} />
+          <SkinPreview bind:this={preview} skin={currentSkin} cape={cape} model={modelChoice}
+            {autoRotate} {voxelized} {preserveOuter}
+            onModel={resolved => { if (modelChoice === 'auto') detectedModel = resolved; }}
+            onVoxelStatus={status => voxelStatus = status} />
         </div>
         <div class="preview-foot">
-          <span role="status">{readingSkin ? '正在读取账号皮肤…' : `${modeLabel} · ${model === 'slim' ? '纤细手臂' : '粗手臂'}`}</span>
-          <button class="btn btn-text btn-sm" onclick={resetView}>重置视角</button>
+          <span role="status">{readingSkin ? '正在读取账号皮肤…' : modelChoice === 'auto' && !detectedModel
+            ? `${modeLabel} · 自动识别手臂`
+            : `${modeLabel} · ${model === 'slim' ? '纤细手臂' : '粗手臂'}`}</span>
+          <SmallAction label="重置视角" onclick={resetView} />
         </div>
         <div class="current-actions">
           <label class="check-inline">
@@ -636,11 +660,28 @@
               onchange={(e) => (autoRotate = e.currentTarget.checked)} />
             {reduced.current ? '自动旋转（已减少动态）' : '自动旋转'}
           </label>
-          <button class="btn btn-secondary btn-sm" onclick={addCurrentToLibrary}
-            disabled={savingLibrary || !currentSkin}>
-            <NavIcon name="add" size={13} />{savingLibrary ? '保存中…' : '添加到皮肤库'}
-          </button>
+          <SmallAction label={savingLibrary ? '保存中…' : '添加到皮肤库'} icon="add"
+            disabled={savingLibrary || !currentSkin} onclick={addCurrentToLibrary} />
         </div>
+        <div class="layer-actions">
+          <label class="check-inline">
+            <input type="checkbox" role="switch" use:slideSwitch bind:checked={voxelized} />
+            立体外层
+          </label>
+          <label class="check-inline">
+            <input type="checkbox" role="switch" use:slideSwitch bind:checked={preserveOuter}
+              aria-describedby="preserve-outer-help" />
+            保留原始外层
+          </label>
+        </div>
+        <p class="tip" id="preserve-outer-help">适用于纹理被清除的 64×64 不透明皮肤。只影响预览。</p>
+        {#if voxelized && voxelStatus !== 'shown'}
+          <p class="tip" role="status">
+            {voxelStatus === 'empty' ? '当前皮肤没有可凸起的外层纹理。'
+              : voxelStatus === 'unavailable' ? '立体外层暂不可用，已保留普通外层。'
+              : '正在准备立体外层…'}
+          </p>
+        {/if}
       </MyCard>
     </div>
 
@@ -670,9 +711,8 @@
           <button class="btn btn-primary btn-sm" onclick={applyToAccount} disabled={applying || !canApply}>
             {applying ? '应用中…' : '应用到当前账号'}
           </button>
-          <button class="btn btn-secondary btn-sm" onclick={refreshCache} disabled={refreshing || !account}>
-            <NavIcon name="refresh" size={13} />{refreshing ? '刷新中…' : '刷新皮肤缓存'}
-          </button>
+          <SmallAction label={refreshing ? '刷新中…' : '刷新皮肤缓存'} icon="refresh"
+            onclick={refreshCache} disabled={refreshing || !account} />
         </div>
         {#if account}
           <p class="tip">{isMicrosoft ? '应用后会将皮肤上传至当前微软账号。' : '离线账号的皮肤仅用于本地绑定与启动器头像。'}</p>
@@ -732,7 +772,7 @@
             <div class="library-action-row">
               <button
                 class="btn btn-secondary btn-sm"
-                onclick={() => useLibraryItem(selectedItem!, model)}
+                onclick={() => useLibraryItem(selectedItem!)}
                 disabled={applying || !account}
               >
                 使用
@@ -855,7 +895,7 @@
     border-radius: 6px;
     background: var(--bg);
   }
-  .preview-foot, .current-actions {
+  .preview-foot, .current-actions, .layer-actions {
     display: flex;
     align-items: center;
     justify-content: space-between;

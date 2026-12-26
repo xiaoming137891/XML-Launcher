@@ -72,6 +72,49 @@ pub struct Home {
 struct HomeLayout {
     side: LaunchSide,
     width: Option<i32>,
+    // Older clients keep using side/width. A damaged custom grid must not
+    // prevent the launcher from loading the user's announcement or sidebar.
+    #[serde(default, deserialize_with = "read_blocks", skip_serializing_if = "Option::is_none")]
+    blocks: Option<HomeBlocks>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct HomeBlocks {
+    account: GridRect,
+    launch: GridRect,
+    library: GridRect,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct GridRect {
+    x: u8,
+    y: u8,
+    w: u8,
+    h: u8,
+}
+
+impl GridRect {
+    fn fits(&self, min_width: u8) -> bool {
+        (min_width..=12).contains(&self.w)
+            && (5..=12).contains(&self.h)
+            && self.x <= 12 - self.w
+            && self.y <= 12 - self.h
+    }
+
+    fn intersects(&self, other: &Self) -> bool {
+        self.x < other.x + other.w && other.x < self.x + self.w
+            && self.y < other.y + other.h && other.y < self.y + self.h
+    }
+}
+
+fn read_blocks<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<HomeBlocks>, D::Error> {
+    let value = <Value as serde::Deserialize>::deserialize(d)?;
+    Ok(serde_json::from_value::<HomeBlocks>(value).ok().filter(|b| {
+        b.account.fits(3) && b.launch.fits(3) && b.library.fits(5)
+            && !b.account.intersects(&b.launch)
+            && !b.account.intersects(&b.library)
+            && !b.launch.intersects(&b.library)
+    }))
 }
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -148,6 +191,27 @@ pub fn save_home(home: Home) -> ApiResp<Home> {
         util::write_json(&util::launcher_dir().join("home.json"), &h)?;
         Ok(h)
     }))
+}
+
+#[test]
+fn home_grid_roundtrips_and_old_layouts_still_load() {
+    let legacy = serde_json::json!({"side":"right", "width":33});
+    let layout: HomeLayout = serde_json::from_value(legacy.clone()).unwrap();
+    assert_eq!(serde_json::to_value(layout).unwrap(), legacy);
+    let grid = serde_json::json!({
+        "account":{"x":9, "y":0, "w":3, "h":5},
+        "launch":{"x":9, "y":5, "w":3, "h":7},
+        "library":{"x":0, "y":0, "w":9, "h":12}
+    });
+    let mut home = serde_json::json!({"title":"公告", "layout":{"blocks":grid}});
+    let parsed: Home = serde_json::from_value(home.clone()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap()["layout"]["blocks"], grid);
+    for value in [8, 10, -1, 255] {
+        home["layout"]["blocks"]["account"]["x"] = value.into();
+        let parsed: Home = serde_json::from_value(home.clone()).unwrap();
+        assert!(parsed.layout.blocks.is_none());
+        assert_eq!(parsed.title, "公告");
+    }
 }
 
 #[test]
