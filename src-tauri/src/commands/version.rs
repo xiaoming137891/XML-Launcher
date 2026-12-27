@@ -187,15 +187,50 @@ pub fn base_game_version(version: &str) -> AppResult<String> {
     Ok(current)
 }
 
+fn loader_coordinate(meta: &Value) -> Option<(&'static str, &str)> {
+    meta["libraries"].as_array()?.iter().find_map(|lib| {
+        let mut fields = lib["name"].as_str()?.split(':');
+        let pair = (fields.next()?, fields.next()?);
+        let v = fields.next()?.split('@').next()?.trim();
+        if v.is_empty() {return None;}
+        match pair {
+            ("net.fabricmc", "fabric-loader") => Some(("fabric",v)),
+            ("org.quiltmc", "quilt-loader") => Some(("quilt",v)),
+            ("net.neoforged", "neoforge") => Some(("neoforge",v)),
+            (group @ ("net.minecraftforge"|"net.neoforged"), "forge"|"fmlloader") => {
+                let version = v.split_once('-').map_or(v,|(_,tail)|tail);
+                Some((if group=="net.neoforged" {"neoforge"}else{"forge"},version))
+            },
+            _ => None,
+        }
+    })
+}
+fn loader_info(name: &str, meta: &Value) -> (String,String) {
+    let coord = loader_coordinate(meta);
+    let kind = meta["loader"].as_str().filter(|x| !x.is_empty()).or_else(||coord.map(|x|x.0))
+        .map(str::to_ascii_lowercase).unwrap_or_else(||detect_loader(name,meta["mainClass"].as_str().unwrap_or_default()));
+    let version = loader_version_of(name,meta,&kind);
+    (kind,version)
+}
+pub(super) fn preserve_loader(meta:&mut Value, name:&str) {
+    let (loader,version)=loader_info(name,meta);
+    if loader!="vanilla" && meta.is_object() {
+        meta["loader"]=json!(loader);
+        if !version.is_empty() {meta["loaderVersion"]=json!(version);}
+    }
+}
+
 /// 加载器版本：优先读 version.json 的 loader 字段，其次从目录名推断
 fn loader_version_of(name: &str, vjson: &Value, loader: &str) -> String {
     if let Some(v) = vjson
         .get("loaderVersion")
         .or_else(|| vjson.get("loader_version"))
-        .and_then(|x| x.as_str())
+        .and_then(|x| x.as_str()).filter(|x| !x.is_empty())
     {
         return v.to_string();
     }
+    if let Some((_,v)) = loader_coordinate(vjson).filter(|x|x.0==loader) { return v.to_owned(); }
+    let name = name.split(" - 副本").next().unwrap_or(name);
     let lower = name.to_lowercase();
     if loader == "fabric" {
         if let Some(rest) = lower.strip_prefix("fabric-loader-") {
@@ -588,32 +623,7 @@ pub fn local_versions() -> AppResult<Vec<LocalVersion>> {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
-        // 整合包独立版本没有 inheritsFrom，loader 字段由安装器写入。
-        let mut loader = vjson
-            .get("loader")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| detect_loader(&name, &main_class));
-        // NeoForge 1.20.1 的版本目录名是 `1.20.1-forge-47.1.x`，只能靠依赖坐标识别
-        if loader == "forge" {
-            let has_neoforged = vjson
-                .get("libraries")
-                .and_then(|l| l.as_array())
-                .map(|arr| {
-                    arr.iter().any(|lib| {
-                        lib.get("name")
-                            .and_then(|n| n.as_str())
-                            .map(|n| n.starts_with("net.neoforged"))
-                            .unwrap_or(false)
-                    })
-                })
-                .unwrap_or(false);
-            if has_neoforged {
-                loader = "neoforge".to_string();
-            }
-        }
-        let lv = loader_version_of(&name, &vjson, &loader);
+        let (loader, lv) = loader_info(&name,&vjson);
         let game_version = base_game_version(&name).unwrap_or_else(|_| id.clone());
         // 改名后游戏版本号和实际目录名可以不同。按启动时的规则定位客户端。
         let (jar_name, jar_path) = client_jar_path(&name, &vjson);
@@ -1312,8 +1322,7 @@ async fn verify_runtime(app: Option<&AppHandle>, version: &str, deep:bool) -> Ap
 
     // Forge/NeoForge 的启动参数以 `${version_name}.jar` 作为 ignoreList 条目，
     // 在版本目录生成同名客户端 jar（内容与原版 jar 相同）。
-    let main_class = merged.get("mainClass").and_then(|v| v.as_str()).unwrap_or("");
-    let loader = detect_loader(version, main_class);
+    let (loader, _) = loader_info(version, &merged);
     if (loader == "forge" || loader == "neoforge")
         && merged.get("jar").and_then(|v| v.as_str()).is_none()
         && jar_version != version
@@ -1368,7 +1377,7 @@ fn dependent_versions(name: &str) -> Vec<String> {
                 continue;
             }
             if let Some(v) = read_version_json(&entry.path(), &other) {
-                if v.get("inheritsFrom").and_then(|x| x.as_str()) == Some(name) {
+                if ["inheritsFrom","jar"].iter().any(|k| v[*k].as_str().is_some_and(|x|x.eq_ignore_ascii_case(name))) {
                     out.push(other);
                 }
             }
@@ -1381,6 +1390,7 @@ fn dependent_versions(name: &str) -> Vec<String> {
 // 原版清单通常只有 id。第一次改名时保留它，后续改名只改变实例名。
 // 子版本继续沿 inheritsFrom 获取原版号，不能把加载器实例名当成原版号。
 fn rename_metadata(meta: &mut Value, old: &str, new: &str) {
+    preserve_loader(meta, old);
     let Some(obj) = meta.as_object_mut() else { return };
     let has_value = |key: &str| {
         obj.get(key).and_then(Value::as_str).is_some_and(|s| !s.is_empty())
@@ -1391,48 +1401,55 @@ fn rename_metadata(meta: &mut Value, old: &str, new: &str) {
         obj.insert("clientVersion".into(), Value::String(original));
     }
     obj.insert("id".into(), Value::String(new.into()));
-    if obj.get("jar").and_then(Value::as_str) == Some(old) {
+    if obj.get("jar").and_then(Value::as_str).is_some_and(|x|x.eq_ignore_ascii_case(old)) {
         obj.insert("jar".into(), Value::String(new.into()));
     }
 }
 
-/// 重命名父版本后，把其他版本 JSON 中的继承/jar 引用同步到新名字。
-fn point_dependents_to(old_name: &str, new_name: &str) {
-    let root = util::game_dir().join("versions");
-    let Ok(rd) = fs::read_dir(root) else { return };
-    for entry in rd.flatten() {
-        if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-            continue;
+// 先检查所有目标，再写清单和改名。按相反顺序撤回失败操作。
+fn rename_files(old_name:&str,new_name:&str, move_instance:bool)->AppResult<()> {
+    let old = util::version_dir(old_name);
+    let mut moves=Vec::new();
+    let mut changes=Vec::new();
+    if move_instance {
+        for ext in ["json","jar"] {
+            let from=old.join(format!("{old_name}.{ext}"));
+            if from.exists() { moves.push((from,old.join(format!("{new_name}.{ext}")))); }
         }
-        let other = entry.file_name().to_string_lossy().to_string();
-        if other == old_name || other == new_name {
-            continue;
-        }
-        let json_path = entry.path().join(format!("{}.json", other));
-        let Some(mut v) = util::read_json(&json_path) else { continue };
-        let mut changed = false;
-        if let Some(obj) = v.as_object_mut() {
-            if obj.get("inheritsFrom").and_then(|x| x.as_str()) == Some(old_name) {
-                obj.insert(
-                    "inheritsFrom".to_string(),
-                    Value::String(new_name.to_string()),
-                );
-                changed = true;
-            }
-            if obj.get("jar").and_then(|x| x.as_str()) == Some(old_name) {
-                obj.insert("jar".to_string(), Value::String(new_name.to_string()));
-                changed = true;
-            }
-        }
-        if changed {
-            if let Err(e) = util::write_json(&json_path, &v) {
-                util::append_log(
-                    "WARN",
-                    &format!("更新版本 {} 的继承引用失败: {}", other, e.msg),
-                );
-            }
-        }
+        let natives=util::game_dir().join("natives");
+        if natives.join(old_name).is_dir() { moves.push((natives.join(old_name),natives.join(new_name))); }
+        let profile=super::profile::path(old_name);
+        if profile.is_file() {moves.push((profile,super::profile::path(new_name)));}
+        moves.push((old.clone(),util::version_dir(new_name)));
     }
+    for (_,dest) in &moves {if dest.symlink_metadata().is_ok() {return Err(AppError::param(format!("目标已存在：{}",dest.display())));}}
+    let mut names=dependent_versions(old_name);
+    if move_instance && old.join(format!("{old_name}.json")).exists(){names.push(old_name.to_owned());}
+    for name in names {
+        let file=super::library::owned_version_dir(&name)?.join(format!("{name}.json"));
+        if file.symlink_metadata()?.is_symlink(){return Err(AppError::param("版本清单不能是链接"));}
+        fs::OpenOptions::new().write(true).open(&file)?;
+        let before=fs::read(&file)?;
+        let mut v=util::read_json(&file).filter(Value::is_object).ok_or_else(||AppError::param("无法读取版本清单"))?;
+        if name==old_name {rename_metadata(&mut v,old_name,new_name);} else {
+            for k in ["inheritsFrom","jar"] {if v[k].as_str().is_some_and(|x|x.eq_ignore_ascii_case(old_name)){v[k]=json!(new_name);}}
+        }
+        changes.push((file,before,v));
+    }
+    let (mut written, mut moved)=(0,0);
+    let result=(|| -> AppResult<()> {
+        for (path,_,v) in &changes {written+=1;util::write_json(path,v)?;}
+        for (from,to) in &moves {fs::rename(from,to)?;moved+=1;}
+        Ok(())
+    })();
+    if let Err(err)=result {
+        let mut failed=false;
+        for (from,to) in moves[..moved].iter().rev(){failed |= fs::rename(to,from).is_err();}
+        for (file,before,_) in changes[..written].iter().rev(){failed |= fs::write(file,before).is_err();}
+        if failed {return Err(AppError::inner(format!("改名失败且未完全回滚，请检查版本目录：{err}")));}
+        return Err(err);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1495,31 +1512,7 @@ pub fn rename_version(old_name: String, new_name: String) -> ApiResp<String> {
         if old_dir.join(format!("{new_name}.json")).exists() || old_dir.join(format!("{new_name}.jar")).exists() {
             return Err(AppError::param("当前目录内已有目标名称的文件，请换一个版本名"));
         }
-        fs::rename(&old_dir, &new_dir)?;
-
-        let old_json = new_dir.join(format!("{}.json", old_name));
-        let new_json = new_dir.join(format!("{}.json", new_name));
-        if old_json.exists() {
-            fs::rename(&old_json, &new_json)?;
-        }
-        if let Some(mut v) = util::read_json(&new_json) {
-            rename_metadata(&mut v, &old_name, &new_name);
-            util::write_json(&new_json, &v)?;
-        }
-        let old_jar = new_dir.join(format!("{}.jar", old_name));
-        if old_jar.exists() {
-            let _ = fs::rename(&old_jar, new_dir.join(format!("{}.jar", new_name)));
-        }
-        let old_natives = util::game_dir().join("natives").join(&old_name);
-        let new_natives = util::game_dir().join("natives").join(&new_name);
-        if old_natives.is_dir() && !new_natives.exists() {
-            let _ = fs::rename(&old_natives, &new_natives);
-        }
-        let profile = super::profile::path(&old_name);
-        if profile.is_file() && !old_name.eq_ignore_ascii_case(&new_name) {
-            fs::rename(profile, super::profile::path(&new_name))?;
-        }
-        point_dependents_to(&old_name, &new_name);
+        rename_files(&old_name,&new_name,true)?;
         Ok(new_name)
     })();
     to_resp(r)
@@ -1551,7 +1544,7 @@ async fn renaming_parent_and_child_keeps_inheritance_and_jar_references() {
         rename_metadata(&mut parent, "1.20.1", "原版");
         let parent_dir = util::version_dir("原版");
         util::write_json(&parent_dir.join("原版.json"), &parent).unwrap();
-        point_dependents_to("1.20.1", "原版");
+        rename_files("1.20.1", "原版",false).unwrap();
         let updated = util::read_json(&child_file).unwrap();
         assert_eq!(updated["inheritsFrom"], "原版");
         assert_eq!(updated["jar"], "原版");
@@ -1731,7 +1724,7 @@ fn neoforge_versions(mc: &str, list: Vec<String>) -> Vec<LoaderVersion> {
 }
 
 /// NeoForge installer 的完整版本号与文件名（兼容 1.20.1 遗留命名）。
-fn neoforge_installer_info(mc: &str, loader: &str) -> (String, String, String, String) {
+pub(super) fn neoforge_installer_info(mc: &str, loader: &str) -> (String, String, String, String) {
     if mc == "1.20.1" {
         let full = format!("{}-{}", mc, loader);
         (
@@ -2227,4 +2220,21 @@ pub async fn install_fabric_api(app: AppHandle, version: String, mc_version: Str
     )
     .await;
     to_resp(r)
+}
+
+
+#[test]
+fn detect_loader_from_coordinates_before_fallback_to_folder() {
+    for (coordinate,kind,version) in [
+        ("net.minecraftforge:forge:1.20.1-47.3.0:universal","forge","47.3.0"),
+        ("net.neoforged:neoforge:21.1.90:universal","neoforge","21.1.90"),
+        ("net.neoforged:forge:1.20.1-47.1.99","neoforge","47.1.99"),
+        ("net.fabricmc:fabric-loader:0.16.10","fabric","0.16.10"),
+        ("org.quiltmc:quilt-loader:0.24.0","quilt","0.24.0"),
+    ] {
+        let mut meta=json!({"id":"原始","libraries":[{"name":coordinate}]});
+        rename_metadata(&mut meta,"原始","测试 - 副本");
+        assert_eq!(loader_info("我的游戏",&meta),(kind.to_owned(),version.to_owned()));
+    }
+    assert_eq!(loader_info("1.20.1-forge-47.3.0 - 副本",&json!({})).1,"47.3.0");
 }

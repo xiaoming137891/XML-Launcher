@@ -413,6 +413,7 @@ export interface UpdateConfig {
 }
 
 export interface LauncherUpdate {
+  delta_size?: number | null;
   available: boolean;
   version: string;
   notes: string;
@@ -421,6 +422,7 @@ export interface LauncherUpdate {
 }
 
 export interface UpdateProgress {
+  stage?: 'patch'|'merge'|'download'|'fallback';
   received: number;
   total: number;
   speed: number;

@@ -1,5 +1,5 @@
 //! Modrinth 搜索 / Mod 下载 / 依赖处理 / 本地 Mod 管理
-mod mod_files;
+pub(super) mod mod_files;
 pub use mod_files::*;
 use crate::commands::modpack;
 use crate::error::{to_resp, ApiResp, AppError, AppResult};
@@ -467,7 +467,7 @@ async fn cf_latest_file(project_id: &str, game_version: &str, loader: &str) -> A
         .ok_or_else(|| AppError::api(format!("项目 {} 没有匹配版本的文件", project_id)))
 }
 
-async fn cf_resolve_file(
+pub(super) async fn cf_resolve_file(
     project_id: &str,
     file_id: Option<&str>,
     game_version: &str,
@@ -481,7 +481,7 @@ async fn cf_resolve_file(
     }
 }
 
-async fn cf_mod_name(project_id: &str) -> String {
+pub(super) async fn cf_mod_name(project_id: &str) -> String {
     let url = format!("{}/mods/{}", CURSEFORGE_V1, project_id);
     cf_json(&url)
         .await
@@ -615,7 +615,7 @@ fn str_array(v: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-async fn fetch_versions(project_id: &str, mc: &str, loader: &str) -> AppResult<Vec<ProjectVersion>> {
+pub(super) async fn fetch_versions(project_id: &str, mc: &str, loader: &str) -> AppResult<Vec<ProjectVersion>> {
     let mut url = format!("{}/project/{}/version", MODRINTH, project_id);
     let mut params: Vec<String> = Vec::new();
     if !mc.trim().is_empty() {

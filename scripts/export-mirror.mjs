@@ -1,6 +1,6 @@
 // Export only an already signed GitHub Release. No account, write token or private key required.
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,6 +37,28 @@ function validate(raw) {
   return m;
 }
 
+function deltas(source,m) {
+  const path = join(source,'XML-delta.json');
+  if (!existsSync(path)) return [];
+  const raw = readAsset(path,96*1024);
+  const {index, signature}=JSON.parse(raw);
+  const {repository,version,target,patches}=index;
+  const x=Buffer.from(readFileSync(join(root,'src-tauri/update-public.key'),'utf8').trim(),'base64');
+  const key=createPublicKey({key:{kty:'OKP',crv:'Ed25519',x:x.toString('base64url')},format:'jwk'});
+  const msg=Buffer.from('XML:windows-x64:zstd-prefix:1\0'+JSON.stringify(index));
+  if(repository!==repo || version!==m.version || target!==m.sha256 || !Array.isArray(patches) || patches.length>3 ||
+     !verify(null,msg,key,Buffer.from(signature,'base64'))) throw Error('补丁签名或目标不匹配');
+  const assets=[['XML-delta.json',raw]];
+  for(const {from,base,sha256,size} of patches) {
+    if(!/^\d+\.\d+\.\d+$/.test(from)|| !/^[a-f0-9]{64}$/.test(base)||!Number.isSafeInteger(size)||size<1||size>m.size*0.8) throw Error('补丁条目无效');
+    const name=`XML-${from}-to-${version}.patch`;
+    const data=readAsset(join(source,name),size);
+    if(data.length!==size || createHash('sha256').update(data).digest('hex')!==sha256) throw Error('补丁已损坏');
+    assets.push([name,data]);
+  }
+  return assets;
+}
+
 function main() {
   const source = process.argv[2];
   if (!source || process.argv.length > 3) throw new Error('用法为 npm run mirror:export -- <同一次正式发布的附件目录>');
@@ -46,12 +68,14 @@ function main() {
   if (exe.length !== m.size || createHash('sha256').update(exe).digest('hex') !== m.sha256) {
     throw new Error('XML.exe 与已签名的清单不匹配');
   }
+  const patches=deltas(source,m);
   // Never mix files from previous exports or overwrite a release in place.
   const out = resolve(root, '发布包', 'mirror-v' + m.version);
   mkdirSync(join(root, '发布包'), {recursive:true});
   mkdirSync(out);
   const folder = join(out, 'v' + m.version);
   mkdirSync(folder);
+  for (const [name,data] of patches) writeFileSync(join(folder,name),data,{flag:'wx'});
   writeFileSync(join(folder, exeName), exe, {flag:'wx'});
   writeFileSync(join(out, manifestName), raw, {flag:'wx'});
   console.log('已在本地生成镜像目录 ' + out + '，未上传任何文件。');

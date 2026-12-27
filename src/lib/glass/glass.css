@@ -2,7 +2,7 @@
    so scope the generated utility selectors instead of renaming its classes. */
 @import "tailwindcss/theme.css" theme(inline);
 @source "./index.tsx";
-@source "../../components/liquid-glass/{glass-tab-bar,glass-button,glass-button-group,glass-layer,glass-dialog,glass-card}.tsx";
+@source "../../components/liquid-glass/{glass-tabs,glass-tab-bar,glass-button,glass-button-group,glass-layer,glass-dialog,glass-card}.tsx";
 @custom-variant dark (&:where([data-ui-mode="dark"] *, [data-system-dark] *));
 
 /* Only the element defaults used by these controls. No global preflight. */

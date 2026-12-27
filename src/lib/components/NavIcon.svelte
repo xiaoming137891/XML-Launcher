@@ -15,6 +15,8 @@
     fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
     {#if name === 'java'}
       <path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 10h1.5a3 3 0 0 1 0 6H17M5 22h12M8 6c-2-2 2-2 0-4m5 4c-2-2 2-2 0-4"/>
+    {:else if name === 'server'}
+      <rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.5M7 17.5h.5M12 10v4"/>
     {:else if name === 'transfer'}
       <path d="M3 7h17l-4-4m5 14H4l4 4"/>
     {:else if name === 'external'}

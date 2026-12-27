@@ -161,14 +161,6 @@
       onEvent<{ level: string; text: string }>('game-log', (p) => {
         if (p.level === 'ERROR') hintErrorLog(p.text);
       }),
-      onEvent<{ code: number; crashed: boolean; crashReport?: string }>('game-exit', (event) => {
-        if (event.crashed) {
-          hint('error', event.crashReport ? '游戏崩溃，可在日志页查看崩溃报告' : '游戏异常退出');
-        } else {
-          hint('success', '游戏已退出');
-        }
-        pollState();
-      })
     ]);
     if (disposed) {
       listeners.forEach((off) => off());

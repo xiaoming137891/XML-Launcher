@@ -206,6 +206,7 @@ pub(super) async fn publish(
     let api = format!("https://api.github.com/repos/{repo}");
     let tag = format!("v{version}");
     preflight(&client, &api, repo, &next, None).await?;
+    let (exe, patches) = super::delta::generate(exe, &manifest, repo).await?;
     async {
         let create = client.post(format!("{api}/releases")).json(&json!({
             "tag_name": tag, "name": format!("XML {tag}"), "body": notes,
@@ -217,6 +218,9 @@ pub(super) async fn publish(
         }
         let id = draft.id;
         upload(&client, repo, id, EXE, exe).await?;
+        for (name, data) in patches {
+            upload(&client, repo, id, &name, data).await?;
+        }
         upload(&client, repo, id, MANIFEST, manifest).await?;
         preflight(&client, &api, repo, &next, Some(id)).await?;
         let publish = client.patch(format!("{api}/releases/{id}")).json(&json!({

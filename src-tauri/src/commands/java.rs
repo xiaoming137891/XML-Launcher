@@ -238,10 +238,10 @@ pub fn recommend_major(mc_version: &str) -> i32 {
         .and_then(|s| s.split('-').next())
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
-    if a > 1 {
+    if a >= 26 { 25 } else if a > 1 {
         // 新版本号（如 26.3）通常继续使用 Java 21+
         21
-    } else if a == 1 && b >= 20 && c >= 5 {
+    } else if a == 1 && (b > 20 || (b == 20 && c >= 5)) {
         21
     } else if a == 1 && b >= 18 {
         17
@@ -305,6 +305,10 @@ pub async fn ensure_java_for_version(
 ) -> AppResult<JavaInfo> {
     let major = required_major_for(mc_version);
 
+    ensure_component(app,major,java_component_for(mc_version,major)).await
+}
+
+pub(super) async fn ensure_component(app: Option<&AppHandle>,major:i32,component:String)->AppResult<JavaInfo>{
     // 设置中手动指定的 Java 若版本匹配，优先使用
     let settings = util::load_settings();
     if !settings.java_path.trim().is_empty() {
@@ -318,7 +322,7 @@ pub async fn ensure_java_for_version(
         return Ok(info);
     }
 
-    let component = java_component_for(mc_version, major);
+
     util::append_log(
         "INFO",
         &format!("未找到 Java {}，开始自动下载 {} 运行时", major, component),

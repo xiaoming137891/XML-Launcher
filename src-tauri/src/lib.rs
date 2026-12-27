@@ -11,6 +11,9 @@ use commands::{
 
 /// 启动器主体
 pub fn run() {
+    if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() && util::exe_dir().join("isolated-test.txt").is_file() {
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER",util::launcher_dir().join("WebView2"));
+    }
     update::identify_build();
     // panic 不 panic 崩窗口：捕获并记录
     std::panic::set_hook(Box::new(|info| {
@@ -21,6 +24,7 @@ pub fn run() {
     gpu::apply_webview2_gpu_env();
 
     let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        commands::server::server_action,
         // 版本与下载
         version::fetch_remote_versions,
         version::get_local_versions,
@@ -181,6 +185,15 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window,event| {
+            if let tauri::WindowEvent::CloseRequested {api,..} = event {
+                if window.label()=="main" && commands::server::busy() {
+                    use tauri::Emitter;
+                    api.prevent_close();
+                    let _=window.emit("server-close-request",());
+                }
+            }
+        })
         .invoke_handler(handler)
         .run(tauri::generate_context!())
         .expect("启动器初始化失败");

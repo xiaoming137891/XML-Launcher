@@ -311,6 +311,7 @@ fn copy_instance(name: &str, requested: &str, saves: bool) -> AppResult<String> 
     let game = version::base_game_version(name)?;
     let pending = Pending::new(&util::game_dir())?;
     copy_owned_files(&src, &pending.0, name, &dest_name, shared, saves)?;
+    version::preserve_loader(&mut meta,name);
     meta["id"] = json!(dest_name);
     meta["clientVersion"] = json!(game);
     if meta["jar"] == name {
@@ -359,6 +360,17 @@ pub async fn copy_version(
     )
 }
 
+fn restore_target(version:&str, info:&serde_json::Value) -> AppResult<PathBuf> {
+    let local=writable(version)?;
+    let shared=info["shared"].as_bool().ok_or_else(||AppError::param("备份缺少原始路径记录，请检查 xml-backups"))?;
+    let root=if shared { util::game_dir() } else {local};
+    let running=launch::running_version();
+    if !running.is_empty() && profile::instance_game_dir(&running)==root {return Err(AppError::param("原游戏目录正在使用"));}
+    let mods=direct_directory(&root,"mods")?;
+    util::ensure_dir(&mods)?;
+    Ok(mods)
+}
+
 fn mod_locations(version: &str) -> AppResult<(PathBuf, PathBuf)> {
     let mods = writable_folder(version, "mods")?;
     let backups = direct_directory(&owned_version_dir(version)?, "xml-backups")?;
@@ -390,7 +402,7 @@ fn commit_mod(
     util::ensure_dir(&backup)?;
     util::write_json(
         &backup.join("info.json"),
-        &json!({"old":file,"hash":expected,"new":new_name,"newHash":new_hash}),
+        &json!({"shared":mods==util::game_dir().join("mods"),"old":file,"hash":expected,"new":new_name,"newHash":new_hash}),
     )?;
     let old = backup.join(file);
     fs::rename(&original, &old)?;
@@ -490,11 +502,12 @@ pub async fn update_mod(
 #[tauri::command]
 pub fn undo_mod_update(version: String, backup: String) -> ApiResp<()> {
     let r = (|| {
-        let (mods, backups) = mod_locations(&version)?;
+        let backups = direct_directory(&writable(&version)?, "xml-backups")?;
         let key = Uuid::parse_str(&backup).map_err(|_| AppError::param("备份编号无效"))?;
         let backup = direct_directory(&backups, &key.to_string())?;
         let info = util::read_json(&backup.join("info.json"))
             .ok_or_else(|| AppError::param("没有找到此备份"))?;
+        let mods=restore_target(&version,&info)?;
         let field = |key: &str| {
             info[key]
                 .as_str()
@@ -677,7 +690,10 @@ pub fn move_mods_to_backup(version: String, files: Vec<String>) -> ApiResp<Strin
         let key = Uuid::new_v4().to_string();
         let backup = backups.join(&key);
         util::ensure_dir(&backup)?;
+        let marker=backups.join(format!("{key}.json"));
+        util::write_json(&marker,&json!({"shared":mods==util::game_dir().join("mods")}))?;
         let result = move_group(&mods, &backup, &files);
+        if result.is_err(){let _=fs::remove_file(marker);}
         if result.is_err() {
             let _ = fs::remove_dir(&backup);
         }
@@ -713,13 +729,16 @@ fn move_group(from: &Path, to: &Path, files: &[String]) -> AppResult<()> {
 #[tauri::command]
 pub fn restore_mods(version: String, backup: String) -> ApiResp<()> {
     let r = (|| {
-        let (mods, backups) = mod_locations(&version)?;
+        let backups = direct_directory(&writable(&version)?, "xml-backups")?;
         let key = Uuid::parse_str(&backup).map_err(|_| AppError::param("备份编号无效"))?;
         let path = direct_directory(&backups, &key.to_string())?;
+        let marker=backups.join(format!("{key}.json"));
+        let mods=restore_target(&version,&util::read_json(&marker).unwrap_or_default())?;
         let files = fs::read_dir(&path)?
             .map(|f| f.map(|e| e.file_name().to_string_lossy().to_string()))
             .collect::<Result<Vec<_>, _>>()?;
         move_group(&path, &mods, &files)?;
+        let _=fs::remove_file(marker);
         let _ = fs::remove_dir(path);
         Ok(())
     })();

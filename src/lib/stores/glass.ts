@@ -13,7 +13,7 @@ export const preparingGlass = readonly(pending);
 let layers: ReturnType<Kit['createButtonLayers']> | undefined;
 
 // Explicit opt-in keeps links, list rows and destructive actions lightweight.
-export function glassButton(node: HTMLButtonElement | HTMLAnchorElement, material: 'auto' | 'tinted' = 'auto') {
+export function glassButton(node: HTMLElement, material: 'auto' | 'tinted' = 'auto') {
   let remove: (() => void) | undefined;
   const unsubscribe = current.subscribe(kit => {
     remove?.();

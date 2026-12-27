@@ -53,7 +53,19 @@ impl World {
         Ok(world)
     }
 
+    pub async fn dedicated(port:u16)->AppResult<Self>{
+        let (token,pids)=crate::commands::server::session(port).ok_or_else(||AppError::param("请先启动服务器"))?;
+        for pid in pids {
+            let world=Self{port,pid,started_at:token.clone()};
+            if world.is_open() && matches!(timeout(Duration::from_secs(4),world.check_status()).await,Ok(Ok(()))){return Ok(world);}
+        }
+        Err(AppError::param("未收到当前服务器的 Minecraft 响应，请等待加载完成并检查端口与 enable-status"))
+    }
+
     pub fn is_open(&self) -> bool {
+        if self.started_at.starts_with("server-") {
+            return crate::commands::server::session(self.port).is_some_and(|(token,pids)|token==self.started_at && pids.contains(&self.pid)) && self.owns_port(None);
+        }
         #[cfg(test)]
         if self.pid == std::process::id() && self.started_at == "local-test" {
             return self.owns_port(None);

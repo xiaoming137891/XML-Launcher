@@ -111,6 +111,10 @@ html[data-ui-enabled='true'] {
   html[data-ui-enabled='true'] { --action: oklch(from var(--primary) min(l, .52) c h); }
   html[data-ui-enabled='true'][data-ui-mode='dark'] { --action: oklch(from var(--primary) max(l, .78) c h); }
 }
+html[data-ui-enabled='true'][data-ui-category='solid']:not([data-ui-fallback='solid']) {
+  --panel-fill: var(--card);
+  --sidebar: var(--card);
+}
 html[data-ui-category='solid'], html[data-ui-fallback='solid'] {
   --frost: none;
   --sidebar: var(--content-solid);
@@ -186,7 +190,8 @@ html:not([data-ui-enabled='true']) body {
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root, html[data-ui-enabled='true'] {
-    --sidebar: var(--content-solid);
+    --panel-fill: var(--content-solid) !important;
+    --sidebar: var(--content-solid) !important;
     --surface: var(--content-solid);
     --frost: none;
   }

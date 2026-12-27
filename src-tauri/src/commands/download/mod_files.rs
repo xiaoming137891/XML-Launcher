@@ -52,7 +52,7 @@ pub(super) fn installed_instance(target: &str) -> AppResult<LocalVersion> {
         .ok_or_else(|| AppError::param("请选择已安装完成的游戏实例"))
 }
 
-pub(super) fn validate_compatibility(file: &ProjectVersion, mc: &str, loader: &str) -> AppResult<()> {
+pub(crate) fn validate_compatibility(file: &ProjectVersion, mc: &str, loader: &str) -> AppResult<()> {
     if !mc.is_empty() && !loader.is_empty() && loader != "vanilla"
         && file.game_versions.iter().any(|gv| gv.eq_ignore_ascii_case(mc))
         && file.loaders.iter().any(|item| item.eq_ignore_ascii_case(loader))
@@ -63,7 +63,7 @@ pub(super) fn validate_compatibility(file: &ProjectVersion, mc: &str, loader: &s
     }
 }
 
-pub(super) async fn modrinth_file(project: &str, file: &str) -> AppResult<ProjectVersion> {
+pub(crate) async fn modrinth_file(project: &str, file: &str) -> AppResult<ProjectVersion> {
     let valid = |id: &str| !id.is_empty() && id.len() <= 100
         && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
     if !valid(project) || !valid(file) {

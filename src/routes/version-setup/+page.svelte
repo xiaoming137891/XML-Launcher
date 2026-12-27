@@ -148,7 +148,7 @@
       const r=await call(CMD.restoreMods,{version:item.version,backup:item.backup});
       if (r.code!==200) {hint('error',r.msg);return;}
       removed=removed.filter(i=>i.backup!==item.backup);
-      hint('success','已恢复 ' + item.count + ' 个 Mod');
+      hint('success','已将 ' + item.count + ' 个 Mod 恢复到移除前的目录');
       await Promise.all([load(),refreshVersions()]);
     } finally {changing=false;}
   }

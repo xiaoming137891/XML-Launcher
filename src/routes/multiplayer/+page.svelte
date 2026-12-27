@@ -8,6 +8,7 @@
   import NavIcon from '$lib/components/NavIcon.svelte';
   import { arrowFocus, navigatePane } from '$lib/motion';
   import MyCard from '$lib/components/MyCard.svelte';
+  import ServerCenter from './server/Center.svelte';
   import GameRoom from './GameRoom.svelte';
   import LoadingSpinner from '$lib/components/LoadingSpinner.svelte';
   import { call, CMD, fmtSize } from '$lib/api';
@@ -24,7 +25,8 @@
     { tab: 'join', icon: 'joinRoom', title: '加入房间', description: '输入邀请码、查找局域网世界或手动连接' }
   ];
   const transfer = { tab: 'transfer', icon: 'transfer', title: 'P2P 文件传输' };
-  const options = [...rooms, transfer];
+  const serverTab = {tab:'server',icon:'server',title:'一键开服'};
+  const options = [...rooms, serverTab, transfer];
   const tab = $derived(options.find((item) => item.tab === page.url.searchParams.get('tab'))?.tab);
 
   // ---------- P2P / 局域网 ----------
@@ -222,6 +224,11 @@
         {/each}
       </div>
       <div class="tools">
+        <a class="room-card room-transfer" href="/multiplayer?tab=server">
+          <span class="room-icon"><NavIcon name="server" size={22} /></span>
+          <span class="room-info"><span class="room-title">一键开服</span><span class="room-description">新建或导入独立服务器，退出游戏后仍可联机</span></span>
+          {@render forward()}
+        </a>
         <a class="room-card room-transfer" href="/multiplayer?tab={transfer.tab}">
           <span class="room-icon"><NavIcon name={transfer.icon} size={22} /></span>
           <span class="room-info">
@@ -258,12 +265,14 @@
           </a>
         {/each}
       </nav>
-      {#if tab !== 'transfer'}{@render versionLink()}{/if}
+      {#if tab === 'join' || tab === 'create'}{@render versionLink()}{/if}
     </div>
     {#if tab === 'create' || tab === 'join'}
       <GameRoom creating={tab === 'create'} enabled={p2pEnabled} bind:gamePort {validPort} {copyText} refreshNode={loadP2p} />
     {/if}
-    {#if tab === 'create'}
+    {#if tab === 'server'}
+      <ServerCenter enabled={p2pEnabled} lan={p2p?.lan_ip||p2p?.preferred_ip||''}/>
+    {:else if tab === 'create'}
       <MyCard title="局域网直连" subtitle="双方在同一局域网或虚拟网络时，也可以直接分享游戏地址。" collapsible bind:collapsed={lanCollapsed}>
         {#snippet actions()}
           {#if !lanCollapsed}

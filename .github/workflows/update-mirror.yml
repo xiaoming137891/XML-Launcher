@@ -58,7 +58,18 @@ jobs:
           gh api -H 'Accept: application/octet-stream' "$api/assets/$manifest" > "$assets/XML-update.json"
           [[ "v$(jq -er '.manifest.version' "$assets/XML-update.json")" == "$tag" ]]
           site="https://xiaoming137891.github.io/XML-Launcher"
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]] &&
+          if jq -e 'any(.assets[]; .name == "XML-delta.json")' "$assets/release.json" >/dev/null; then
+            delta="$(get_asset XML-delta.json 98304)"
+            gh api -H 'Accept: application/octet-stream' "$api/assets/$delta" > "$assets/XML-delta.json"
+            jq -e '.index.patches | length <= 3' "$assets/XML-delta.json" >/dev/null
+            while IFS= read -r from; do
+              [[ "$from" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+              file="XML-$from-to-${tag#v}.patch"
+              id="$(get_asset "$file" 67108864)"
+              gh api -H 'Accept: application/octet-stream' "$api/assets/$id" > "$assets/$file"
+            done < <(jq -r '.index.patches[].from' "$assets/XML-delta.json")
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == schedule && ! -e "$assets/XML-delta.json" ]] &&
              curl -fsS --max-time 20 --max-filesize 98304 "$site/XML-update.json" -o "$assets/live.json" &&
              cmp -s "$assets/XML-update.json" "$assets/live.json" &&
              [[ "$(curl -sSI --max-time 20 -o /dev/null -w '%{http_code}' "$site/$tag/XML.exe")" == 200 ]]; then
@@ -72,7 +83,7 @@ jobs:
             .tag_name == $tag and ([.assets[].id] | contains([$m, $e]))'
           mkdir -p "_site/$tag"
           cp "发布包/mirror-$tag/XML-update.json" _site/
-          cp "发布包/mirror-$tag/$tag/XML.exe" "_site/$tag/"
+          cp "发布包/mirror-$tag/$tag/"* "_site/$tag/"
           cp docs/mirror.html _site/index.html
           echo 'publish=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

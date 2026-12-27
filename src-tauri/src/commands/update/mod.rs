@@ -1,5 +1,8 @@
 //! Signed, portable Windows updates. Mirror and GitHub share one verification key.
+mod delta;
 mod github;
+#[cfg(feature = "release-tools")]
+pub use delta::release_patches;
 mod install;
 mod publisher;
 mod transport;
@@ -295,6 +298,7 @@ fn network_error(err: reqwest::Error) -> AppError {
 #[derive(Serialize)]
 pub struct UpdateInfo {
     available: bool,
+    delta_size: Option<u64>,
     #[serde(flatten)]
     manifest: Manifest,
 }
@@ -303,11 +307,21 @@ pub struct UpdateInfo {
 pub async fn check_update() -> ApiResp<UpdateInfo> {
     let result: AppResult<Option<UpdateInfo>> = async {
         let cfg = source()?;
-        let Some(manifest) = transport::fetch(&cfg.repository, cfg.mirror_url()).await? else {
+        let Some(manifest) = transport::fetch(&cfg.repository, cfg.mirror_url())
+            .await
+            .map_err(|e| AppError::new(e.code, e.msg.replace("下载更新失败", "检查更新失败")))?
+        else {
             return Ok(None);
         };
         Ok(Some(UpdateInfo {
             available: manifest.available()?,
+            delta_size: if manifest.available()? {
+                delta::find(&manifest, cfg.mirror_url())
+                    .await
+                    .map(|p| p.size)
+            } else {
+                None
+            },
             manifest,
         }))
     }
@@ -329,6 +343,7 @@ fn hex(digest: digest::Digest) -> String {
 
 #[derive(Serialize, Clone)]
 struct Progress {
+    stage: &'static str,
     received: u64,
     total: u64,
     speed: u64,
@@ -392,6 +407,7 @@ async fn download(
         if elapsed >= 0.2 || received == total {
             let speed = ((received - previous) as f64 / elapsed.max(0.001)) as u64;
             progress(Progress {
+                stage: "download",
                 received,
                 total,
                 speed,
@@ -406,7 +422,12 @@ async fn download(
 }
 
 #[tauri::command]
-pub async fn download_update(app: AppHandle, version: String, sha256: String) -> ApiResp<()> {
+pub async fn download_update(
+    app: AppHandle,
+    version: String,
+    sha256: String,
+    full: Option<bool>,
+) -> ApiResp<()> {
     to_resp(
         async {
             let mut state = STAGED
@@ -423,11 +444,25 @@ pub async fn download_update(app: AppHandle, version: String, sha256: String) ->
             let report = |event| {
                 let _ = app.emit("launcher-update-progress", event);
             };
-            let (transfer, fallback) = transport::choose(&manifest, mirror).await?;
+            if !full.unwrap_or(false) {
+                if let Some(patch) = delta::find(&manifest, mirror).await {
+                    if let Ok(next) = delta::apply(&manifest, mirror, patch, &report).await {
+                        *state = Some(next);
+                        return Ok(());
+                    }
+                    report(Progress {
+                        stage: "fallback",
+                        received: 0,
+                        total: manifest.size,
+                        speed: 0,
+                    });
+                }
+            }
+            let (transfer, fallback) = transport::choose(&manifest, mirror, transport::EXE).await?;
             let next = match (download(&manifest, transfer, report).await, fallback) {
                 (Ok(staged), _) => staged,
                 (Err(e), Some(other)) if e.code == 502 => {
-                    let retry = transport::start(&manifest, other, false).await?;
+                    let retry = transport::start(&manifest, transport::EXE, other, false).await?;
                     download(&manifest, retry, report).await?
                 }
                 (Err(e), _) => return Err(e),
@@ -442,6 +477,9 @@ pub async fn download_update(app: AppHandle, version: String, sha256: String) ->
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> ApiResp<()> {
     let result: AppResult<()> = async {
+        if super::server::busy() {
+            return Err(AppError::new(409, "请等待服务器操作结束并停服，再安装更新"));
+        }
         if super::launch::is_launching() || !super::launch::running_version().is_empty() {
             return Err(AppError::new(
                 409,

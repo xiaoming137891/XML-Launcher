@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { GlassButtonGroup, GlassButtonGroupItem } from '@/components/liquid-glass';
+import { GlassTabs, GlassButtonGroup, GlassButtonGroupItem } from '@/components/liquid-glass';
 import { GlassTabBar, GlassTabBarPanel } from '@/components/liquid-glass/glass-tab-bar';
 import {
   GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogDescription,
@@ -28,6 +28,7 @@ export type ConfirmProps = {
   open: boolean;
   title: string;
   description?: string;
+  danger?: boolean;
   confirmLabel: string;
   cancelLabel?: string;
   disabled?: boolean;
@@ -90,7 +91,7 @@ function Tools({ label, items, size = 'md', iconsOnly = false, onAction }: Tools
   );
 }
 
-function Confirm({ portal, open, title, description, confirmLabel, cancelLabel, disabled,
+function Confirm({ portal, danger, open, title, description, confirmLabel, cancelLabel, disabled,
   onConfirm, onCancel }: ConfirmProps & { portal: HTMLElement }) {
   const answered = useRef(false);
   useLayoutEffect(() => { answered.current = false; }, [open]);
@@ -107,8 +108,8 @@ function Confirm({ portal, open, title, description, confirmLabel, cancelLabel, 
         {description && <GlassDialogDescription className="min-h-0 overflow-y-auto wrap-anywhere">{description}</GlassDialogDescription>}
         <GlassDialogFooter>
           <GlassDialogClose value="cancel">{cancelLabel || '取消'}</GlassDialogClose>
-          <GlassDialogClose variant="solid" value="confirm" disabled={disabled}
-            className="bg-(--action)! text-(color:--on-action)!">
+          <GlassDialogClose variant={danger?"destructive":"solid"} value="confirm" disabled={disabled}
+            className={danger?undefined:"bg-(--action)! text-(color:--on-action)!"}>
             {confirmLabel}
           </GlassDialogClose>
         </GlassDialogFooter>
@@ -153,4 +154,9 @@ export function mountConfirm(container: HTMLElement, props: ConfirmProps) {
     if (next.open && !portal.isConnected) document.body.append(portal);
     return <Confirm {...next} portal={portal} />;
   }, portal);
+}
+
+export type SegmentsProps = {label:string; value:string; options:readonly {value:string;label:string}[]; change:(value:string)=>void};
+export function mountSegments(container: HTMLElement, props: SegmentsProps) {
+  return mount(container,props,next=><div data-xml-glass="segments"><GlassTabs aria-label={next.label} value={next.value} onValueChange={next.change} options={next.options} size="sm" surface="liquid" className="bg-(--tool-glass) text-(color:--text)" highlightClassName="bg-(--pcl-active)" /></div>);
 }

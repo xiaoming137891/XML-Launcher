@@ -43,6 +43,7 @@ type Pass = [u8; 16];
 
 #[derive(Serialize)]
 pub struct RoomInfo {
+    dedicated:bool,
     hosting: bool,
     code: Option<String>,
     legacy_code: Option<String>,
@@ -87,6 +88,7 @@ impl Room {
             code = legacy_code.take();
         }
         RoomInfo {
+            dedicated:self.host.as_ref().is_some_and(|h| h.0.started_at.starts_with("server-")),
             hosting: self.host.is_some(),
             code,
             legacy_code,
@@ -465,10 +467,10 @@ async fn node() -> AppResult<(Endpoint, Rooms)> {
 }
 
 #[tauri::command]
-pub async fn create_game_room(port: u16, assist: Option<bool>) -> ApiResp<RoomInfo> {
+pub async fn create_game_room(port: u16, assist: Option<bool>, dedicated:Option<bool>) -> ApiResp<RoomInfo> {
     to_resp(
         async {
-            let world = World::select(port).await?;
+            let world = if dedicated==Some(true){World::dedicated(port).await?}else{World::select(port).await?};
             let (endpoint, rooms) = node().await?;
             // 只在生成邀请码前等待节点发布地址。停止和退出不受这个等待影响。
             let _ = timeout(TIMEOUT, endpoint.online()).await;
@@ -505,10 +507,12 @@ pub async fn join_game_room(code: String, assist: Option<bool>) -> ApiResp<RoomI
 }
 
 #[tauri::command]
-pub async fn leave_game_room() -> ApiResp<()> {
+pub async fn leave_game_room(dedicated:Option<bool>) -> ApiResp<()> {
     if let Some(rt) = runtime().lock().await.as_ref() {
+        let mut state=rt.rooms.0.lock().await;
+        if dedicated==Some(true) && !state.room.as_ref().and_then(|r|r.host.as_ref()).is_some_and(|h|h.0.started_at.starts_with("server-")){return ApiResp::err(409,"此房间与当前服务器无关");}
         rt.rooms.1.notify_waiters();
-        rt.rooms.0.lock().await.room = None;
+        state.room = None;
     }
     ApiResp::ok(())
 }

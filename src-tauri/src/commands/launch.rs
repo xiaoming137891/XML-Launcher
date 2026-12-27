@@ -759,7 +759,7 @@ pub async fn launch_game(app: AppHandle, version: String) -> ApiResp<GameState> 
                 if matches!(visibility.as_str(), "hide" | "hide_exit")
                     && RUN_GENERATION.load(Ordering::SeqCst) == generation
                 {
-                    let busy = is_launching() || version::INSTALL_LOCK.try_lock().is_err();
+                    let busy = super::server::busy() || is_launching() || version::INSTALL_LOCK.try_lock().is_err();
                     if preferences::quit_after_game(&visibility, known_exit.then_some(code), stopped, busy) {
                         app3.exit(0);
                     } else if let Some(window) = app3.get_webview_window("main") {

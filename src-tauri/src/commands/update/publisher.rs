@@ -14,7 +14,7 @@ pub(super) fn has_local_key() -> bool {
     key_path().is_some_and(|p| p.is_file())
 }
 
-fn local_key() -> AppResult<Ed25519KeyPair> {
+pub(super) fn local_key() -> AppResult<Ed25519KeyPair> {
     let path = key_path().ok_or_else(|| AppError::inner("无法定位当前 Windows 用户目录"))?;
     let bytes = fs::read(path).map_err(|_| {
         AppError::inner(r"无法读取签名私钥。请还原 %LOCALAPPDATA%\XML-Launcher\keys\update.pk8")

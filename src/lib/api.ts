@@ -4,6 +4,7 @@ import type { ApiResp } from './types';
 
 /** 后端命令名集中管理，避免拼写错位 */
 export const CMD = {
+  serverAction: 'server_action',
   // 版本
   fetchRemoteVersions: 'fetch_remote_versions',
   getLocalVersions: 'get_local_versions',

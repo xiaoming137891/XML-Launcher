@@ -756,7 +756,7 @@
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
       saveTimer = null;
-      persist();
+      persist().catch(function () { window.dispatchEvent(new Event('theme-save-error', { cancelable: true })); });
     }, 400);
   }
 
@@ -772,12 +772,10 @@
       // localStorage 容量不足时忽略，Tauri 端仍会写入 JSON 文件
     }
     if (hasTauri()) {
-      try {
-        await invoke('save_ui_theme', { theme: snapshot });
-      } catch (e) {
-        // 开发者验证前命令会被拒绝，静默忽略
-      }
+      var result = await invoke('save_ui_theme', { theme: snapshot });
+      if (!result || result.code !== 200) throw new Error(result && result.msg || '外观保存失败');
     }
+    window.dispatchEvent(new Event('theme-saved'));
   }
 
   async function loadConfig() {

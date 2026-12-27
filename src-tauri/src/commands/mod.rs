@@ -1,3 +1,4 @@
+pub mod server;
 pub mod account;
 pub mod download;
 pub mod gpu;

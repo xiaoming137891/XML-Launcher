@@ -76,8 +76,8 @@
     if (r.code === 200) {
       hint('success', `${m.name} 已${m.enabled ? '禁用' : '启用'}`);
       // 启用和禁用会更改 .disabled 后缀，重新读取后再执行下一次操作。
-      if (modTarget === target) await openMods(target);
     } else hint('error', r.msg);
+    if (modTarget === target) await openMods(target);
   }
 
   async function doDeleteMod() {

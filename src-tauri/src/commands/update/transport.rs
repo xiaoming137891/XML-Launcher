@@ -4,7 +4,7 @@ use reqwest::{header, redirect::Policy, Client, Response, StatusCode, Url};
 use std::net::IpAddr;
 
 const MANIFEST: &str = "XML-update.json";
-const EXE: &str = "XML.exe";
+pub(super) const EXE: &str = "XML.exe";
 const API_LIMIT: usize = 2 * 1024 * 1024;
 
 pub(super) fn normalize_mirror(input: &str) -> AppResult<String> {
@@ -143,7 +143,7 @@ fn ok(response: Response) -> AppResult<Response> {
     }
 }
 
-async fn read(mut response: Response, limit: usize) -> AppResult<Vec<u8>> {
+pub(super) async fn read(mut response: Response, limit: usize) -> AppResult<Vec<u8>> {
     let mut data = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(network_error)? {
         if chunk.len() > limit - data.len() {
@@ -202,6 +202,7 @@ async fn api_asset(
     client: &Client,
     repo: &str,
     target: Option<&str>,
+    name: &str,
     seconds: u64,
 ) -> AppResult<Option<(Response, String)>> {
     let api = format!("https://api.github.com/repos/{repo}/releases");
@@ -222,7 +223,7 @@ async fn api_asset(
     }
     let bytes = read(ok(res)?, API_LIMIT).await?;
     let release: Release = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    let id = release.attachment(if target.is_some() { EXE } else { MANIFEST }, target)?;
+    let id = release.attachment(name, target)?;
     if target.is_none() {
         release.attachment(EXE, None)?;
     }
@@ -256,7 +257,7 @@ async fn github_manifest(repo: &str) -> AppResult<Option<Manifest>> {
             return Ok(Some(m));
         }
     }
-    let Some((res, tag)) = api_asset(&client, repo, None, 7).await? else {
+    let Some((res, tag)) = api_asset(&client, repo, None, MANIFEST, 7).await? else {
         return Ok(None);
     };
     let m = signed(res, repo).await?;
@@ -299,16 +300,22 @@ async fn select_manifest(
     }
 }
 
-async fn asset(repo: &str, mirror: &str, ver: &str, timeout: u64) -> AppResult<Response> {
+pub(super) async fn asset(
+    repo: &str,
+    mirror: &str,
+    ver: &str,
+    name: &str,
+    timeout: u64,
+) -> AppResult<Response> {
     version(ver)?;
     if !mirror.is_empty() {
-        return mirror_get(mirror, &format!("v{ver}/{EXE}"), timeout).await;
+        return mirror_get(mirror, &format!("v{ver}/{name}"), timeout).await;
     }
     let client = github_client()?;
-    if let Ok(res) = direct(&client, repo, &format!("download/v{ver}/{EXE}"), timeout).await {
+    if let Ok(res) = direct(&client, repo, &format!("download/v{ver}/{name}"), timeout).await {
         return Ok(res);
     }
-    api_asset(&client, repo, Some(ver), timeout)
+    api_asset(&client, repo, Some(ver), name, timeout)
         .await?
         .map(|(res, _)| res)
         .ok_or_else(|| AppError::api("未找到此版本的 XML.exe"))
@@ -319,8 +326,13 @@ pub(super) struct Transfer {
     pub prefix: Vec<u8>,
 }
 
-pub(super) async fn start(m: &Manifest, mirror: &str, sample: bool) -> AppResult<Transfer> {
-    let mut response = asset(&m.repository, mirror, &m.version, 1800).await?;
+pub(super) async fn start(
+    m: &Manifest,
+    name: &str,
+    mirror: &str,
+    sample: bool,
+) -> AppResult<Transfer> {
+    let mut response = asset(&m.repository, mirror, &m.version, name, 1800).await?;
     if response.content_length().is_some_and(|n| n != m.size) {
         return Err(AppError::api("更新包长度与签名清单不符"));
     }
@@ -343,7 +355,7 @@ pub(super) async fn start(m: &Manifest, mirror: &str, sample: bool) -> AppResult
 
 // Dropping the other future cancels its response. If the winner fails later,
 // the caller can start a clean download on the remaining route.
-async fn first_ready<T>(
+pub(super) async fn first_ready<T>(
     official: impl std::future::Future<Output = AppResult<T>>,
     cached: impl std::future::Future<Output = AppResult<T>>,
 ) -> AppResult<(T, bool)> {
@@ -363,18 +375,20 @@ async fn first_ready<T>(
 pub(super) async fn choose<'a>(
     m: &Manifest,
     mirror: &'a str,
+    name: &str,
 ) -> AppResult<(Transfer, Option<&'a str>)> {
     if mirror.is_empty() {
-        return Ok((start(m, "", false).await?, None));
+        return Ok((start(m, name, "", false).await?, None));
     }
     if m.repository == DEFAULT_REPOSITORY && mirror == DEFAULT_MIRROR {
-        let (stream, via_mirror) = first_ready(start(m, "", true), start(m, mirror, true)).await?;
+        let (stream, via_mirror) =
+            first_ready(start(m, name, "", true), start(m, name, mirror, true)).await?;
         return Ok((stream, Some(if via_mirror { "" } else { mirror })));
     }
     // A user-specified server retains priority over GitHub.
-    match start(m, mirror, false).await {
+    match start(m, name, mirror, false).await {
         Ok(stream) => Ok((stream, Some(""))),
-        Err(e) if e.code == 502 => Ok((start(m, "", false).await?, None)),
+        Err(e) if e.code == 502 => Ok((start(m, name, "", false).await?, None)),
         Err(e) => Err(e),
     }
 }
@@ -506,4 +520,40 @@ mod tests {
         release.assets[0].state = "open".into();
         assert!(release.attachment(EXE, None).is_err());
     }
+}
+
+pub(super) async fn previous(repo: &str, target: &str) -> AppResult<Vec<String>> {
+    let client = github_client()?;
+    let next = version(target)?;
+    let mut versions = vec![];
+    for page in 1..=10 {
+        let res = ok(api_get(
+            &client,
+            format!("https://api.github.com/repos/{repo}/releases?per_page=20&page={page}"),
+            "application/vnd.github+json",
+            15,
+        )
+        .await?)?;
+        let list: Vec<Release> = serde_json::from_slice(&read(res, API_LIMIT).await?)?;
+        for r in &list {
+            if !r.draft && !r.prerelease {
+                if let Some(v) = r.tag_name.strip_prefix('v').and_then(|s| version(s).ok()) {
+                    if v >= Version::new(0, 8, 0) && v < next {
+                        versions.push(v)
+                    }
+                }
+            }
+        }
+        if list.len() < 20 || versions.len() >= 3 {
+            break;
+        }
+    }
+    versions.sort_unstable();
+    versions.dedup();
+    Ok(versions
+        .into_iter()
+        .rev()
+        .take(3)
+        .map(|v| v.to_string())
+        .collect())
 }

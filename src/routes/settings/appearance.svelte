@@ -62,6 +62,9 @@
   let templateName = $state('');
   let loadError = $state('');
   let saving = $state(false);
+  let unsaved = $state(false);
+  function showSaveFailure(event:Event) {event.preventDefault();unsaved=true;}
+  function savedTheme(){unsaved=false;}
   let confirmReset = $state(false);
   let templateToDelete = $state<{ id: string; name: string } | null>(null);
 
@@ -104,6 +107,14 @@
 
   const textColorValue = $derived(theme?.typography?.textColor || autoTextColor);
   const dimColorValue = $derived(theme?.typography?.dimColor || autoDimColor);
+  onMount(()=>{
+    window.addEventListener('theme-save-error',showSaveFailure);
+    window.addEventListener('theme-saved',savedTheme);
+    return ()=>{
+      window.removeEventListener('theme-save-error',showSaveFailure);
+      window.removeEventListener('theme-saved',savedTheme);
+    };
+  });
   onMount(async () => {
     api = (window as any).XiaomingTheme;
     if (!api) {
@@ -188,11 +199,9 @@
 
   function undoTheme() {
     if (!previousTheme) return;
-    commit({
-      ...previousTheme,
-      templates: theme.templates,
-      density: theme.density,
-      liquidGlass: theme.liquidGlass
+    const { enabled, category, preset, glass, solid, navigation, typography } = previousTheme;
+    commit({ ...cloneTheme(), enabled, category, preset, glass, solid, navigation,
+      typography: { ...theme.typography, textColor: typography.textColor, dimColor: typography.dimColor }
     });
     previousTheme = null;
     hint('info', '已恢复切换前的外观');
@@ -435,6 +444,7 @@
   }
 </script>
 
+
 {#snippet paletteButton(p: any, category: UiCategory)}
   {@const palette = p[resolvedMode]}
   {@const selected = theme.enabled && activeCategory === category && theme.preset === p.id}
@@ -656,17 +666,17 @@
         </div>
 
         <div class="field">
-          <div class="field-head"><span>面板透明度</span><span class="value">{pct(theme.solid.opacity)}</span></div>
+          <div class="field-head"><span>面板透明度</span><span class="value">{pct(1 - theme.solid.opacity)}</span></div>
           <input
             class="range"
             type="range"
-            min="0.3"
-            max="1"
+            min="0"
+            max="0.7"
             step="0.01"
             aria-label="面板透明度"
-            aria-valuetext={pct(theme.solid.opacity)}
-            value={theme.solid.opacity}
-            oninput={(e) => updateSolid('opacity', numberValue(e))}
+            aria-valuetext={pct(1 - theme.solid.opacity)}
+            value={1 - theme.solid.opacity}
+            oninput={(e) => updateSolid('opacity', 1 - numberValue(e))}
           />
         </div>
 
@@ -825,6 +835,7 @@
       </p>
     </MyCard>
 
+    {#if unsaved}<p class="save-warning" role="alert">外观未保存，请检查启动器数据目录的写入权限后重试。</p>{/if}
     <div class="actions">
       <button use:glassButton={'tinted'} class="btn btn-primary" onclick={saveNow} disabled={saving}>{saving ? '保存中…' : '保存外观设置'}</button>
       <button class="btn btn-text" onclick={() => (confirmReset = true)}>重置外观</button>
@@ -1035,5 +1046,6 @@
   .template-name { overflow-wrap: anywhere; font-size: var(--fs-label); color: var(--text); font-weight: 600; }
   .template-time { font-size: var(--fs-caption); color: var(--text-dim); }
 
+  .save-warning { color: var(--err); font-size: var(--fs-body); }
   .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 </style>

@@ -127,10 +127,14 @@
         <div class="release">
           <div class="row gap-12">
             <strong class="title" role="status">发现新版本 v{latest.version}</strong>
-            <span class="muted">{fmtSize(latest.size)}</span>
+            <span class="muted">完整程序 {fmtSize(latest.size)}</span>
           </div>
+          {#if !updates.verified && !progress}
+            <div class="row gap-12">{#if latest.delta_size}<strong>增量补丁 · {fmtSize(latest.delta_size)}</strong><span class="muted">预计节省 {((1-latest.delta_size/latest.size)*100).toFixed(1)}% 流量</span>{:else}<span class="muted">本次下载完整程序，保留游戏、服务器和设置。</span>{/if}</div>
+          {/if}
           {#if latest.notes}<div class="notes">{latest.notes}</div>{/if}
           {#if progress}
+            <div role="status">{progress.stage==='merge'?'正在合成并核验新版程序…':progress.stage==='patch'?'正在下载增量补丁…':progress.stage==='fallback'?'正在切换到完整包…':'正在下载完整程序…'}</div>
             <ProgressBar percent={100 * progress.received / (progress.total || latest.size)}
               label={progress.received >= progress.total && progress.total > 0
                 ? '正在校验文件…'
@@ -144,7 +148,8 @@
             </div>
           {:else}
             <div class="row gap-12">
-              <button use:glassButton={'tinted'} class="btn btn-primary" disabled={busy} onclick={downloadUpdate}>下载更新</button>
+              <button use:glassButton={'tinted'} class="btn btn-primary" disabled={busy} onclick={()=>downloadUpdate()}>下载更新</button>
+              {#if latest.delta_size}<button use:glassButton class="btn btn-secondary" disabled={busy} onclick={()=>downloadUpdate(true)}>使用完整包</button>{/if}
               <span class="muted">下载后自动校验，由你确认安装。</span>
             </div>
           {/if}

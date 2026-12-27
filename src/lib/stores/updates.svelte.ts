@@ -87,17 +87,18 @@ export async function checkForUpdate(background = false) {
   updates.task = '';
 }
 
-export async function downloadUpdate() {
+export async function downloadUpdate(full = false) {
   const update = updates.latest;
   if (updates.task || !update?.available || updates.verified) return;
   updates.task = 'downloading';
   updates.error = '';
-  updates.progress = { received: 0, total: update.size, speed: 0 };
+  updates.progress = { received: 0, total: !full && update.delta_size || update.size, speed: 0, stage: !full && update.delta_size ? 'patch':'download' };
   const unlisten = await onEvent<UpdateProgress>('launcher-update-progress', (p) => {
+    if(p.stage==='fallback') hint('info','补丁不可用，正在下载完整程序');
     updates.progress = p;
   });
   try {
-    const result = await call(CMD.downloadUpdate, { version: update.version, sha256: update.sha256 });
+    const result = await call(CMD.downloadUpdate, { version: update.version, sha256: update.sha256, full });
     if (result.code === 200) {
       updates.verified = true;
       hint('success', '启动器更新已通过校验，可在「设置 → 更新」中安装');

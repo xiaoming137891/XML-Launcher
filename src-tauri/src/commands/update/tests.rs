@@ -202,7 +202,7 @@ async fn live_mirror_and_automatic_download() {
         .await
         .unwrap()
         .unwrap();
-    let (transfer, fallback) = transport::choose(&manifest, DEFAULT_MIRROR).await.unwrap();
+    let (transfer, fallback) = transport::choose(&manifest, DEFAULT_MIRROR, transport::EXE).await.unwrap();
     assert!(fallback.is_some());
     assert!(!transfer.prefix.is_empty());
     eprintln!("Selected {}", transfer.response.url().host_str().unwrap());

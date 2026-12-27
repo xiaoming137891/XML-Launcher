@@ -5,12 +5,13 @@
   import { MAIN_ITEMS, MORE_ITEMS, isMorePage, back, go } from '$lib/stores/nav';
   import { navigatePane } from '$lib/motion';
   import { page } from '$app/state';
+  import CloseGuard from './multiplayer/server/CloseGuard.svelte';
   import TitleBar from '$lib/components/TitleBar.svelte';
   import LeftNav from '$lib/components/LeftNav.svelte';
   import Hint from '$lib/components/Hint.svelte';
   import DownloadIndicator from '$lib/components/DownloadIndicator.svelte';
   import Modal from '$lib/components/Modal.svelte';
-  import { call, CMD, fmtSize } from '$lib/api';
+  import { call, CMD, fmtSize, onEvent } from '$lib/api';
   import { startUpdates, updates } from '$lib/stores/updates.svelte';
   import { startGameUpdates } from '$lib/gameUpdates';
   import { loadHome } from '$lib/stores/home';
@@ -128,6 +129,14 @@
   }
 
   onMount(() => {
+    const saveError = (event:Event) => queueMicrotask(()=>{if(!event.defaultPrevented)hint('error','自动保存外观失败，请检查目录写入权限');});
+    window.addEventListener('theme-save-error',saveError);
+    const exit = onEvent<{crashed:boolean;crashReport?:string}>('game-exit', async e => {
+      if (e.crashed) hint('error', e.crashReport ? '游戏崩溃，可在日志页查看崩溃报告' : '游戏异常退出');
+      else hint('success', '游戏已退出');
+      const g = await call<GameState>(CMD.getGameState);
+      if (g.code === 200 && g.data) gameState.set(g.data);
+    });
     const dark = matchMedia('(prefers-color-scheme: dark)');
     const root = document.documentElement;
     function syncScheme() {
@@ -175,6 +184,11 @@
           if (loading) return;
           const p = event.payload as { type: string; paths?: string[] };
           if (p.type !== 'drop' || !p.paths?.length) return;
+          if(page.url.pathname==='/multiplayer' && page.url.searchParams.get('tab')==='server') {
+            if(p.paths.length!==1){hint('info','请一次拖入一个服务器目录或文件');return;}
+            window.dispatchEvent(new CustomEvent('server-drop',{detail:p.paths[0]}));
+            return;
+          }
           for (const file of p.paths) await handleDrop(file);
         });
       } catch {
@@ -183,6 +197,8 @@
     })();
 
     return () => {
+      void exit.then(off => off());
+      window.removeEventListener('theme-save-error',saveError);
       changes.disconnect();
       dark.removeEventListener('change', syncScheme);
       window.removeEventListener('keydown', onKey);
@@ -208,6 +224,7 @@
       </main>
     </div>
     {#if dataPack}<WorldFiles version={dataPack.version} pendingFile={dataPack.file} onDone={() => dataPack=null}/>{/if}
+    <CloseGuard />
     <PackChoices />
     <Hint />
     <DownloadIndicator />
